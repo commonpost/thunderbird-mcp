@@ -28,7 +28,10 @@ const TOOLS = [
     name: 'getMessage', description: 'Read one message',
     inputSchema: {
       type: 'object',
-      properties: { messageId: { type: 'string' }, folderPath: { type: 'string' }, saveAttachments: { type: 'boolean' } },
+      properties: {
+        messageId: { type: 'string' }, folderPath: { type: 'string' }, saveAttachments: { type: 'boolean' },
+        saveEml: { type: 'boolean' }, saveDir: { type: 'string' }, ifExists: { type: 'string' },
+      },
       required: ['messageId', 'folderPath'],
     },
     annotations: sideEffect,
@@ -187,6 +190,9 @@ describe('COMMONPOST_MCP_READ_ONLY', () => {
         /^saveAttachments is not available: the bridge runs in read-only mode/);
     }
     assert.match(errorText(await bridge.call('getMessages', { messages: [], saveAttachments: true })), /^saveAttachments is not available/);
+    assert.match(errorText(await bridge.call('getMessage', { messageId: 'm', folderPath: 'f', saveEml: true, saveDir: '/x' })),
+      /^saveEml is not available: the bridge runs in read-only mode/);
+    assert.match(errorText(await bridge.call('getMessages', { messages: [], saveEml: 'true' })), /^saveEml is not available/);
     assert.deepEqual(fake.calls.map((c) => c.name), ['listAccounts', 'getMessage', 'getMessages']);
   });
 

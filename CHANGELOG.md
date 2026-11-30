@@ -6,6 +6,16 @@ this repository.
 
 ## [Unreleased]
 
+### Added
+
+- `getMessage` and `getMessages`: `saveDir` saves into a folder the assistant names (absolute path, created if
+  missing) instead of the temp folder, keeping the attachments' original names (characters Windows rejects and
+  invisible or bidi characters removed). `saveEml` also saves the message exactly as stored, as
+  `YYYY-MM-DD HHMM Sender - Subject.eml` (`emlPath`, or `emlError` without failing the read). `ifExists` (`rename`,
+  the default, or `skip`): a file already there is never overwritten. Without `saveDir` nothing changes.
+- Bridge: read-only mode (`COMMONPOST_MCP_READ_ONLY`) also removes and refuses `saveEml`, and removes `saveDir` and
+  `ifExists`.
+
 ## [0.27.2] - 2026-11-27
 
 - Changed: `reportProblem` saves the report as a draft addressed to the maintainers, for the user to read and send.

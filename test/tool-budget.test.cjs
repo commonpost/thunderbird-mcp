@@ -82,7 +82,7 @@ const byName = Object.fromEntries(tools.map(t => [t.name, t]));
 // once the user said yes, where they allowed that. No new tool.
 const MAX_TOOLS = 43;
 const MAX_TOOL_CHARS = 4100;
-const MAX_TOTAL_CHARS = 58490;
+const MAX_TOTAL_CHARS = 59400; // saveDir, saveEml and ifExists on getMessage/getMessages (was 58490)
 const MIN_DESCRIPTION_CHARS = 30;
 const BOUNDED_RESULT_TOOLS = {
   searchMessages: 'maxResults', getRecentMessages: 'maxResults', searchContacts: 'maxResults',
