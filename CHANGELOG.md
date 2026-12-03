@@ -10,11 +10,17 @@ this repository.
 
 - `getMessage` and `getMessages`: `saveDir` saves into a folder the assistant names (absolute path, created if
   missing) instead of the temp folder, keeping the attachments' original names (characters Windows rejects and
-  invisible or bidi characters removed). `saveEml` also saves the message exactly as stored, as
+  invisible or bidi characters removed). It is refused outside the folders you list in the options page, under
+  **Saved files** (a listed folder and the folders inside it; none by default, never a whole drive, no `.` or `..`
+  in the path): a file name and its content come from the sender of a message, so the assistant cannot be led to
+  save one in a startup folder or on a share of another computer. `saveEml` also saves the message exactly as stored, as
   `YYYY-MM-DD HHMM Sender - Subject.eml` (`emlPath`, or `emlError` without failing the read). `ifExists` (`rename`,
   the default, or `skip`): a file already there is never overwritten. Without `saveDir` nothing changes.
 - Bridge: read-only mode (`COMMONPOST_MCP_READ_ONLY`) also removes and refuses `saveEml`, and removes `saveDir` and
-  `ifExists`.
+  `ifExists`. The bridge now tells the add-on whether the mode is on (`ro=0` or `ro=1` in its header), and the
+  add-on refuses `saveEml` and `saveDir` from a bridge that does not say: a bridge 0.20.0 or older, which does not
+  know these parameters, cannot let them through in read-only mode. Update the bridge to use them.
+- `saveDir`, `saveEml` and `ifExists` are by @sherbie182 in #254.
 
 ## [0.27.2] - 2026-11-27
 

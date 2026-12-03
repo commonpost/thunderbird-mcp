@@ -165,6 +165,15 @@ function installStubs(sandbox) {
       },
       dirsvc: { get: () => new (env().fsState.FakeFile)("/tmp") },
       appinfo: { OS: "Linux" },
+      // The folders the user allows in the options page: /jobs unless a scenario says otherwise
+      prefs: {
+        getStringPref: (name, fallback) => {
+          if (name !== "extensions.commonpost-mcp.saveFolders") return fallback;
+          const folders = env().options.saveFolders;
+          if (folders === undefined) return JSON.stringify(["/jobs"]);
+          return typeof folders === "string" ? folders : JSON.stringify(folders);
+        },
+      },
     },
     Cc: {
       "@mozilla.org/file/local;1": {
@@ -287,11 +296,12 @@ const sandbox = {};
 installStubs(sandbox);
 vm.createContext(sandbox);
 vm.runInContext(`"use strict";
-${["STRIP HELPERS", "INLINE IMAGE CONTENT HELPERS", "ENCRYPTED MESSAGE HELPERS", "RAW MIME PARSING HELPERS",
+${["SAVE FOLDERS", "STRIP HELPERS", "INLINE IMAGE CONTENT HELPERS", "ENCRYPTED MESSAGE HELPERS", "RAW MIME PARSING HELPERS",
   "RAW MIME ATTACHMENT HELPERS", "OUTBOUND ATTACHMENT LIMITS", "OUTBOUND ATTACHMENT CONVERSION",
   "AUTHENTICATION RESULTS", "CAL LOCAL ISO"].map(region).join("\n")}
 ${source.slice(getMessageStart, getMessageEnd)}
-Object.assign(this, { getMessage, buildToolResultContent, parseSaveArgs, saveEml, sanitizeSaveFileName, savedMessageDefaultName });`, sandbox);
+Object.assign(this, { getMessage, buildToolResultContent, parseSaveArgs, saveEml, sanitizeSaveFileName, savedMessageDefaultName,
+  parseSaveFolders, saveFoldersFromPref, saveFolderAllows });`, sandbox);
 
 // Calls getMessage in a fresh world. Returns { result, env }.
 async function run(options = {}) {
@@ -451,6 +461,122 @@ describe("argument checks", () => {
   it("refuses an unknown ifExists", async () => {
     const { result } = await run({ saveEml: true, saveDir: JOB, ifExists: "overwrite" });
     assert.match(result.error, /ifExists must be one of: rename, skip/);
+  });
+});
+
+describe("saveDir: only in the folders the user listed in the options", () => {
+  const save = (saveDir, saveFolders) => run({
+    saveAttachments: true, saveDir, saveFolders, raw: RAW, mime: mimeTree([OFFER]),
+    fetches: { [urlOf(OFFER)]: { data: "PDFDATA" } },
+  });
+  const nothingWritten = (env) => {
+    assert.equal(env.fsState.files.size, 0);
+    assert.deepEqual([...env.fsState.dirs], ["/tmp"]);
+  };
+
+  it("is refused while no folder is listed, and says only the user can list one", async () => {
+    for (const saveFolders of [[], "", "not json", "{}", JSON.stringify(["relative"]), JSON.stringify([3])]) {
+      const { result, env } = await save(JOB, saveFolders);
+      assert.match(result.error, /^saveDir is not available: the user has not listed a folder/, JSON.stringify(saveFolders));
+      assert.match(result.error, /Options > Saved files/);
+      assert.match(result.error, /Only the user can add one/);
+      nothingWritten(env);
+    }
+  });
+
+  it("accepts a listed folder and any folder inside it", async () => {
+    for (const saveDir of ["/jobs", "/jobs/", "/jobs/a", "/jobs/a/b c"]) {
+      const { result } = await save(saveDir);
+      assert.deepEqual(errorsOf(result), [undefined], saveDir);
+      assert.deepEqual(pathsOf(result), [`${saveDir.replace(/\/$/, "")}/Offer 589H (rev A).pdf`]);
+    }
+  });
+
+  it("refuses a folder outside the list and names the folders allowed", async () => {
+    for (const saveDir of ["/home/user/.config/autostart", "/jobs2", "/job", "/", "/tmp/commonpost-mcp"]) {
+      const { result, env } = await save(saveDir, ["/jobs", "/srv/projects"]);
+      assert.match(result.error, /^saveDir is outside the folders the user lets assistants save in: \/jobs ; \/srv\/projects\./, saveDir);
+      nothingWritten(env);
+    }
+  });
+
+  it("refuses . and .. segments before looking at the list", async () => {
+    for (const saveDir of ["/jobs/../etc", "/jobs/a/..", "/jobs/./a", ".."]) {
+      const { result, env } = await save(saveDir);
+      assert.equal(result.error, 'saveDir must not contain "." or ".." segments', saveDir);
+      nothingWritten(env);
+    }
+  });
+
+  it("applies to saveEml as well", async () => {
+    const { result, env } = await run({ saveEml: true, saveDir: "/elsewhere", raw: RAW, mime: mimeTree([]) });
+    assert.match(result.error, /^saveDir is outside the folders/);
+    nothingWritten(env);
+  });
+});
+
+describe("parseSaveFolders", () => {
+  const parse = (text, windows = false) => {
+    const { folders, errors } = sandbox.parseSaveFolders(text, windows);
+    return { folders: Array.from(folders), errors: Array.from(errors) };
+  };
+
+  it("reads one folder per line, trimmed, without a trailing separator or a duplicate", () => {
+    assert.deepEqual(parse(" /jobs/ \r\n\n/srv/My projects\n/jobs\n"), { folders: ["/jobs", "/srv/My projects"], errors: [] });
+    assert.deepEqual(parse(""), { folders: [], errors: [] });
+    assert.deepEqual(parse(undefined), { folders: [], errors: [] });
+  });
+
+  it("on Windows takes both separators, drive and share paths, and compares without case", () => {
+    assert.deepEqual(parse("C:/Users/me/Documents/Clients/\nc:\\users\\ME\\documents\\clients\n\\\\nas\\projects\\mail", true),
+      { folders: ["C:\\Users\\me\\Documents\\Clients", "\\\\nas\\projects\\mail"], errors: [] });
+  });
+
+  it("leaves out a line that is not an absolute folder, and says why", () => {
+    assert.deepEqual(parse("jobs\n/\n/jobs/../etc\n/ok"), {
+      folders: ["/ok"],
+      errors: ["jobs: not an absolute folder path", "/: a whole drive is too wide, name a folder", '/jobs/../etc: "." and ".." are not allowed in the path'],
+    });
+    assert.deepEqual(parse("C:\\\nC:\nDocuments\\x\n\\\\nas\n\\\\?\\C:\\x\n\\\\.\\C:\\x\n/unix/path", true), {
+      folders: [],
+      errors: [
+        "C:\\: a whole drive is too wide, name a folder", "C:: a whole drive is too wide, name a folder",
+        "Documents\\x: not an absolute folder path", "\\\\nas: not an absolute folder path",
+        "\\\\?\\C:\\x: not an absolute folder path", "\\\\.\\C:\\x: \".\" and \"..\" are not allowed in the path",
+        "/unix/path: not an absolute folder path",
+      ],
+    });
+    assert.deepEqual(parse(`/${"a".repeat(1024)}`).folders, []);
+    assert.deepEqual(parse("/a\u0007b").errors, ["/a\u0007b: control characters are not allowed"]);
+  });
+
+  it("keeps at most 16 folders", () => {
+    const many = Array.from({ length: 17 }, (_, i) => `/f${i}`).join("\n");
+    const { folders, errors } = parse(many);
+    assert.equal(folders.length, 16);
+    assert.deepEqual(errors, ["/f16: at most 16 folders"]);
+  });
+});
+
+describe("saveFolderAllows", () => {
+  const allows = (folders, target, windows = false) => sandbox.saveFolderAllows(folders, target, windows);
+
+  it("is true for the folder and what is inside it, never for a name that only starts the same", () => {
+    assert.equal(allows(["/jobs"], "/jobs"), true);
+    assert.equal(allows(["/jobs"], "/jobs/"), true);
+    assert.equal(allows(["/jobs"], "/jobs/a/b"), true);
+    assert.equal(allows(["/jobs"], "/jobs2"), false);
+    assert.equal(allows(["/jobs"], "/Jobs"), false);
+    assert.equal(allows(["/jobs"], "/"), false);
+    assert.equal(allows([], "/jobs"), false);
+  });
+
+  it("compares Windows paths without case", () => {
+    const folders = ["C:\\Users\\me\\Clients"];
+    assert.equal(allows(folders, "c:\\users\\ME\\clients\\Tremblay", true), true);
+    assert.equal(allows(folders, "C:\\Users\\me\\Clients2", true), false);
+    assert.equal(allows(folders, "C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", true), false);
+    assert.equal(allows(folders, "\\\\attacker\\share", true), false);
   });
 });
 

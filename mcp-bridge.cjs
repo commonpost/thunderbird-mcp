@@ -2099,7 +2099,10 @@ function versionCore(version) {
   return match ? `${match[1]}.${match[2]}.${match[3]}` : null;
 }
 
-// Sent on every request to the add-on, in X-Commonpost-Bridge: "<X.Y.Z>; packaging=<mcpb|file>[; profile=<name>]".
+// Sent on every request to the add-on, in X-Commonpost-Bridge:
+// "<X.Y.Z>; packaging=<mcpb|file>; ro=<0|1>[; profile=<name>]" (BRIDGE_HEADER, below READ_ONLY).
+// ro says whether this bridge runs in read-only mode: the add-on refuses saveEml and saveDir unless it reads ro=0,
+// so a bridge that does not know those parameters never lets them through in read-only mode.
 // packaging is "mcpb" only when the .mcpb manifest sets COMMONPOST_MCP_PACKAGING=mcpb; profile is reserved for
 // per-client tool sets (the add-on only shows it for now) and sent only when valid; its value is never logged.
 const BRIDGE_PROFILE_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -2111,7 +2114,6 @@ const PROFILE = (() => {
   debugLog('COMMONPOST_MCP_PROFILE ignored: 1 to 32 characters among a-z, 0-9 and -, not starting with -');
   return null;
 })();
-const BRIDGE_HEADER = `${versionCore(BRIDGE_VERSION) ?? '0.0.0'}; packaging=${PACKAGING}` + (PROFILE ? `; profile=${PROFILE}` : '');
 
 // COMMONPOST_MCP_READ_ONLY=1 (or true), set in the MCP client's configuration: read-only mode. tools/list keeps the
 // tools the add-on marks read-only (readOnlyHint), plus getMessage and getMessages without saveAttachments and
@@ -2127,6 +2129,8 @@ const READ_ONLY = (() => {
     'read-only mode is OFF\n');
   return false;
 })();
+const BRIDGE_HEADER = `${versionCore(BRIDGE_VERSION) ?? '0.0.0'}; packaging=${PACKAGING}; ro=${READ_ONLY ? 1 : 0}` +
+  (PROFILE ? `; profile=${PROFILE}` : '');
 // Read tools whose saveAttachments and saveEml write files: kept in read-only mode, without those parameters
 // (and without saveDir and ifExists, which only say where and how they write).
 const ATTACHMENT_SAVING_READ_TOOLS = new Set(['getMessage', 'getMessages']);

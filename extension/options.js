@@ -1245,6 +1245,42 @@ async function loadReports() {
   }
 }
 
+// The folders where saveDir may save: saved when the field is left; a list that is refused is not written,
+// and the field says why.
+const saveFoldersInput = document.getElementById("saveFolders");
+const saveFoldersStatus = document.getElementById("saveFoldersStatus");
+
+async function loadSaveFolders() {
+  try {
+    const { saveFolders } = await browser.commonpostMcp.getSaveFolders();
+    saveFoldersInput.value = saveFolders || "";
+    saveFoldersInput.disabled = false;
+    saveFoldersStatus.textContent = "";
+  } catch (e) {
+    saveFoldersStatus.textContent = t("errorLoadingSetting", [e.message], `Error loading setting: ${e.message}`);
+    saveFoldersStatus.className = "save-status error";
+  }
+}
+
+const queueSaveFoldersSave = serialQueue();
+
+saveFoldersInput.addEventListener("change", () => {
+  return queueSaveFoldersSave(async () => {
+    try {
+      const result = await browser.commonpostMcp.setSaveFolders(saveFoldersInput.value);
+      if (result.error) {
+        markControl(saveFoldersInput, result.error, true);
+        return;
+      }
+      saveFoldersInput.value = result.saveFolders ?? saveFoldersInput.value;
+      markSaved(saveFoldersInput);
+    } catch (e) {
+      markControl(saveFoldersInput, errorText(e), true);
+    }
+  });
+});
+loadSaveFolders().catch(e => console.error("commonpost-mcp options:", "loadSaveFolders failed:", e));
+
 const reportDeliveryRadios = document.querySelectorAll('input[name="reportDelivery"]');
 const saveReportDeliveryStatus = document.getElementById("saveReportDeliveryStatus");
 

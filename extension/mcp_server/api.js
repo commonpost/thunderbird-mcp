@@ -7187,6 +7187,87 @@ function draftInfoFields(draftInfo) {
 }
 // END COMPOSE HELPERS
 
+// BEGIN SAVE FOLDERS
+// The folders the user lists in the options page: the only places where saveDir (getMessage, getMessages) may write.
+// None by default, so saveDir is refused until the user names one. A file name and its content come from the
+// sender of a message: without this list, text in a mail could have an attachment saved where the system runs
+// what it finds (a startup folder) or copied to a share on another computer.
+const PREF_SAVE_FOLDERS = "extensions.commonpost-mcp.saveFolders";
+const SAVE_FOLDERS_MAX = 16;
+const SAVE_FOLDER_MAX_CHARS = 1024;
+
+// One folder per line -> { folders, errors }: absolute, no "." or ".." segment, never a whole drive or "/".
+// Canonical form: Windows separators on Windows, no trailing separator. A line with an error is left out.
+function parseSaveFolders(text, windows) {
+  const folders = [];
+  const errors = [];
+  const seen = new Set();
+  const sep = windows ? "\\" : "/";
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const shown = line.trim().slice(0, 80);
+    if (!shown) continue;
+    let folder = line.trim();
+    if (windows) folder = folder.replace(/\//g, "\\");
+    const unc = windows && folder.startsWith("\\\\");
+    while (folder.length > 1 && folder.endsWith(sep)) folder = folder.slice(0, -1);
+    if (folder.length > SAVE_FOLDER_MAX_CHARS) {
+      errors.push(`${shown}: longer than ${SAVE_FOLDER_MAX_CHARS} characters`);
+      continue;
+    }
+    if (/[\u0000-\u001f]/.test(folder)) {
+      errors.push(`${shown}: control characters are not allowed`);
+      continue;
+    }
+    const segments = folder.split(sep);
+    if (segments.some((segment) => segment === "." || segment === "..")) {
+      errors.push(`${shown}: "." and ".." are not allowed in the path`);
+      continue;
+    }
+    if (windows ? /^[A-Za-z]:$/.test(folder) : folder === "/") {
+      errors.push(`${shown}: a whole drive is too wide, name a folder`);
+      continue;
+    }
+    const absolute = windows
+      ? (unc ? /^\\\\[^\\?.][^\\]*\\[^\\]+/.test(folder) : /^[A-Za-z]:\\[^\\]/.test(folder))
+      : /^\/[^/]/.test(folder);
+    if (!absolute) {
+      errors.push(`${shown}: not an absolute folder path`);
+      continue;
+    }
+    const key = windows ? folder.toLowerCase() : folder;
+    if (seen.has(key)) continue;
+    if (folders.length >= SAVE_FOLDERS_MAX) {
+      errors.push(`${shown}: at most ${SAVE_FOLDERS_MAX} folders`);
+      continue;
+    }
+    seen.add(key);
+    folders.push(folder);
+  }
+  return { folders, errors };
+}
+
+// What the preference holds (a JSON array written by setSaveFolders), checked again: [] for anything else.
+function saveFoldersFromPref(raw, windows) {
+  let list;
+  try { list = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(list) || list.some((item) => typeof item !== "string" || /[\r\n]/.test(item))) return [];
+  return parseSaveFolders(list.join("\n"), windows).folders;
+}
+
+// True when `path` is one of `folders` or lies inside one. `path` has no "." or ".." segment (parseSaveDir
+// refuses them), so comparing the text is enough; Windows names compare without case.
+function saveFolderAllows(folders, path, windows) {
+  const sep = windows ? "\\" : "/";
+  let target = String(path);
+  while (target.length > 1 && target.endsWith(sep)) target = target.slice(0, -1);
+  if (windows) target = target.toLowerCase();
+  return folders.some((folder) => {
+    const root = windows ? folder.toLowerCase() : folder;
+    return target === root || target.startsWith(root + sep);
+  });
+}
+// END SAVE FOLDERS
+
 // BEGIN BRIDGE COMPAT
 // What the add-on knows about the MCP bridge that calls it, from the X-Commonpost-Bridge header the bridge sends on
 // every request (0.12.0 and later; older bridges send none). Self-declared: it is not a security boundary, the token
@@ -7262,6 +7343,36 @@ function parseBridgeHeader(raw) {
     else profileInvalid = true;
   }
   return { version, packaging, profile, profileInvalid };
+}
+
+// "ro" in the header: a bridge that knows saveEml and saveDir says whether it runs in read-only mode
+// (COMMONPOST_MCP_READ_ONLY). true or false; null when it does not say (a bridge 0.20.0 or older, another client)
+// or says anything but 0 or 1. Kept out of parseBridgeHeader: nothing remembered about a bridge depends on it.
+function bridgeReadOnlyOf(raw) {
+  if (typeof raw !== "string" || raw.length > BRIDGE_HEADER_MAX || raw.includes(",")) return null;
+  for (const part of raw.split(";").slice(1)) {
+    const eq = part.indexOf("=");
+    if (eq <= 0 || part.slice(0, eq).trim() !== "ro") continue;
+    const value = part.slice(eq + 1).trim(); // first occurrence wins
+    return value === "1" ? true : value === "0" ? false : null;
+  }
+  return null;
+}
+
+// saveEml and saveDir write files, and read-only mode is enforced by the bridge alone. A bridge 0.20.0 or older
+// does not know them and would let them through in read-only mode: they are refused unless the bridge says it
+// is not in read-only mode. null: the call goes on. saveAttachments is older than read-only mode: every bridge
+// that has the mode refuses it there.
+const BRIDGE_SAVE_TOOLS = new Set(["getMessage", "getMessages"]);
+function bridgeSaveRefusal(toolName, args, info, readOnly, extCore) {
+  if (!BRIDGE_SAVE_TOOLS.has(toolName) || !args || typeof args !== "object") return null;
+  const asked = args.saveEml === true ? "saveEml"
+    : (args.saveDir !== undefined && args.saveDir !== null ? "saveDir" : null);
+  if (!asked || readOnly === false) return null;
+  if (readOnly === true) {
+    return `${asked} is not available: the bridge runs in read-only mode (COMMONPOST_MCP_READ_ONLY). Call again without it.`;
+  }
+  return `Commonpost (please tell the user): ${asked} needs a newer MCP bridge, and this bridge ${bridgePhrase(info)}: it does not say whether it runs in read-only mode, where nothing may be written. Nothing was saved. ${bridgeAdvice(info)} Release page: ${bridgeReleaseUrl(extCore)}`;
 }
 
 function bridgeFloorArmed(thresholds) {
@@ -7968,7 +8079,7 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
             folderPath: { type: "string", description: "Folder URI (from searchMessages)" },
             saveAttachments: { type: "boolean", description: "Save the attachments to disk (default: false)" },
             saveEml: { type: "boolean", description: "Save the message as .eml, named YYYY-MM-DD HHMM Sender - Subject.eml (emlPath)" },
-            saveDir: { type: "string", description: "Absolute folder to save in instead of temp; created if missing; original file names" },
+            saveDir: { type: "string", description: "Folder to save in instead of temp: one the user allowed in Options, or inside it; created if missing; original file names" },
             ifExists: { type: "string", enum: ["rename", "skip"], default: "rename", description: "File already there: save as name-1 (rename) or keep it (skip); never overwrites" },
             includeInlineImages: { type: "boolean", description: "Append supported inline images as MCP image blocks (1 MiB base64 each, 4 MiB in all), those the body shows first; not with rawSource" },
             bodyFormat: { type: "string", enum: ["markdown", "text", "html"], description: "'markdown' (default, keeps structure), 'text' or 'html' (raw)" },
@@ -8005,7 +8116,7 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
             },
             saveAttachments: { type: "boolean", description: "Save the attachments of each message to disk, with filePath (default: false)" },
             saveEml: { type: "boolean", description: "Save the message as .eml, named YYYY-MM-DD HHMM Sender - Subject.eml (emlPath)" },
-            saveDir: { type: "string", description: "Absolute folder to save in instead of temp; created if missing; original file names" },
+            saveDir: { type: "string", description: "Folder to save in instead of temp: one the user allowed in Options, or inside it; created if missing; original file names" },
             ifExists: { type: "string", enum: ["rename", "skip"], default: "rename", description: "File already there: save as name-1 (rename) or keep it (skip); never overwrites" },
             bodyFormat: { type: "string", enum: ["markdown", "text", "html"], description: "'markdown' (default), 'text' or 'html', for all messages" },
             rawSource: { type: "boolean", description: "Return each raw RFC 2822 source (decoded text, rawCharset) instead of parsed fields" },
@@ -15688,6 +15799,14 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
             const SAVE_IF_EXISTS = ["rename", "skip"];
             const MAX_SAVED_MESSAGE_BYTES = 200 * 1024 * 1024;
 
+            function readSaveFolders() {
+              try {
+                return saveFoldersFromPref(Services.prefs.getStringPref(PREF_SAVE_FOLDERS, "[]"), Services.appinfo.OS === "WINNT");
+              } catch {
+                return [];
+              }
+            }
+
             function parseSaveDir(saveDir) {
               if (saveDir === undefined || saveDir === null) return { dir: null };
               if (typeof saveDir !== "string" || !saveDir.trim()) {
@@ -15696,6 +15815,15 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
               let raw = saveDir.trim();
               const windows = Services.appinfo.OS === "WINNT";
               if (windows) raw = raw.replace(/\//g, "\\");
+              const sep = windows ? "\\" : "/";
+              while (raw.length > 1 && raw.endsWith(sep)) raw = raw.slice(0, -1);
+              if (raw.split(sep).some((segment) => segment === "." || segment === "..")) {
+                return { error: 'saveDir must not contain "." or ".." segments' };
+              }
+              const allowed = readSaveFolders();
+              if (allowed.length === 0) {
+                return { error: "saveDir is not available: the user has not listed a folder where assistants may save (Thunderbird > Add-ons and Themes > Commonpost MCP > Options > Saved files). Only the user can add one. Without saveDir, files are saved in the temp folder." };
+              }
               let dir;
               try {
                 dir = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
@@ -15703,8 +15831,9 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
               } catch {
                 return { error: `saveDir is not an absolute folder path: ${saveDir}` };
               }
-              // Resolve "." and ".." segments; not every platform can for a folder that does not exist yet.
-              try { dir.normalize(); } catch { /* keep the path as given */ }
+              if (!saveFolderAllows(allowed, dir.path, windows)) {
+                return { error: `saveDir is outside the folders the user lets assistants save in: ${allowed.join(" ; ")}. Use one of them or a folder inside it, or leave saveDir out to save in the temp folder. Only the user can add a folder, in the options of the add-on.` };
+              }
               return { dir };
             }
 
@@ -21104,6 +21233,12 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                         bridgeNoticeBlocked = true;
                         break;
                       }
+                      const bridgeSaveError = bridgeSaveRefusal(params.name, toolArgs, bridgeInfo, bridgeReadOnlyOf(rawBridgeHeader), bridgeExtCore);
+                      if (bridgeSaveError) {
+                        result = toolCallError(bridgeSaveError);
+                        bridgeNoticeBlocked = true;
+                        break;
+                      }
                       try {
                         const toolResult = await callTool(params.name, toolArgs);
                         // Throws (fail closed) when the result is too large to check:
@@ -21323,6 +21458,20 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
 
         getProblemReports: async function() {
           return problemReportsView(readProblemReports());
+        },
+
+        getSaveFolders: async function() {
+          let raw = "[]";
+          try { raw = Services.prefs.getStringPref(PREF_SAVE_FOLDERS, "[]"); } catch { /* unreadable: none */ }
+          return { saveFolders: saveFoldersFromPref(raw, Services.appinfo.OS === "WINNT").join("\n") };
+        },
+
+        setSaveFolders: async function(saveFolders) {
+          if (typeof saveFolders !== "string") return { error: "saveFolders must be a string" };
+          const parsed = parseSaveFolders(saveFolders, Services.appinfo.OS === "WINNT");
+          if (parsed.errors.length > 0) return { error: parsed.errors.join("; ") };
+          Services.prefs.setStringPref(PREF_SAVE_FOLDERS, JSON.stringify(parsed.folders));
+          return { success: true, saveFolders: parsed.folders.join("\n") };
         },
 
         getReportDelivery: async function() {

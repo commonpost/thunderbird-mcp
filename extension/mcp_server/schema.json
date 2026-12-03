@@ -79,6 +79,26 @@
         ]
       },
       {
+        "name": "getSaveFolders",
+        "type": "function",
+        "async": true,
+        "description": "Get the folders where saveDir (getMessage, getMessages) may save, one per line; none by default",
+        "parameters": []
+      },
+      {
+        "name": "setSaveFolders",
+        "type": "function",
+        "async": true,
+        "description": "Set the folders where saveDir may save; a list with a line that is not an absolute folder path is refused",
+        "parameters": [
+          {
+            "name": "saveFolders",
+            "type": "string",
+            "description": "Absolute folder paths, one per line; empty for none"
+          }
+        ]
+      },
+      {
         "name": "getReportDelivery",
         "type": "function",
         "async": true,
