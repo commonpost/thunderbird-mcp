@@ -206,7 +206,7 @@ describe('forwarding to the add-on', () => {
     assert.deepEqual(response, { jsonrpc: '2.0', id: 9, result: { tools: [{ name: 'listAccounts' }] } });
     const first = addon.requests[0];
     assert.equal(first.headers.authorization, `Bearer ${TOKEN_A}`);
-    assert.match(first.headers['x-commonpost-bridge'], /^\d+\.\d+\.\d+; packaging=(file|mcpb)(; profile=[a-z0-9-]+)?$/);
+    assert.match(first.headers['x-commonpost-bridge'], /^\d+\.\d+\.\d+; packaging=(file|mcpb); ro=[01](; profile=[a-z0-9-]+)?$/);
     assert.equal(first.headers['content-type'], 'application/json');
   });
 

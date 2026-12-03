@@ -3,7 +3,7 @@
 'use strict';
 
 // The bridge announces itself on every request to the add-on in X-Commonpost-Bridge:
-// "<X.Y.Z>; packaging=<mcpb|file>[; profile=<name>]". Only a valid profile is sent, and its value never reaches
+// "<X.Y.Z>; packaging=<mcpb|file>; ro=<0|1>[; profile=<name>]". Only a valid profile is sent, and its value never reaches
 // the logs or changes anything else.
 
 const { describe, it, afterEach } = require('node:test');
@@ -21,7 +21,7 @@ const BRIDGE_SOURCE = fs.readFileSync(BRIDGE_PATH, 'utf8');
 const BRIDGE_VERSION = /^const BRIDGE_VERSION = '([^']*)';$/m.exec(BRIDGE_SOURCE)[1];
 const TOKEN = 'a'.repeat(64);
 const TOOL_RESULT = { content: [{ type: 'text', text: '{"ok":true}' }] };
-const HEADER_PATTERN = /^\d+\.\d+\.\d+; packaging=(mcpb|file)(; profile=[a-z0-9][a-z0-9-]{0,31})?$/;
+const HEADER_PATTERN = /^\d+\.\d+\.\d+; packaging=(mcpb|file); ro=[01](; profile=[a-z0-9][a-z0-9-]{0,31})?$/;
 
 const cleanups = [];
 afterEach(async () => {
@@ -121,7 +121,7 @@ async function headerFor(env) {
 }
 
 describe('X-Commonpost-Bridge header', () => {
-  const defaultHeader = `${versionCore(BRIDGE_VERSION)}; packaging=file`;
+  const defaultHeader = `${versionCore(BRIDGE_VERSION)}; packaging=file; ro=0`;
 
   it('is sent on tools/list, tools/call and the version probe, with the default value', async () => {
     const fake = await startFake();
@@ -134,9 +134,22 @@ describe('X-Commonpost-Bridge header', () => {
   });
 
   it('says packaging=mcpb only for the exact value mcpb', async () => {
-    assert.equal((await headerFor({ COMMONPOST_MCP_PACKAGING: 'mcpb' })).header, `${versionCore(BRIDGE_VERSION)}; packaging=mcpb`);
+    assert.equal((await headerFor({ COMMONPOST_MCP_PACKAGING: 'mcpb' })).header, `${versionCore(BRIDGE_VERSION)}; packaging=mcpb; ro=0`);
     for (const value of ['MCPB', ' mcpb', 'mcpb ', '${user_config.packaging}', '']) {
       assert.equal((await headerFor({ COMMONPOST_MCP_PACKAGING: value })).header, defaultHeader, JSON.stringify(value));
+    }
+  });
+
+  it('says ro=1 only in read-only mode', async () => {
+    // Read-only mode refuses the tool call of headerFor before it reaches the add-on: read the header of tools/list
+    for (const value of ['1', 'true']) {
+      const fake = await startFake();
+      const bridge = startBridge(fake.port, { COMMONPOST_MCP_READ_ONLY: value });
+      await bridge.list();
+      assert.equal(await headerOf(fake, 'tools/list'), `${versionCore(BRIDGE_VERSION)}; packaging=file; ro=1`, value);
+    }
+    for (const value of ['', '0', 'false', 'yes', '${user_config.read_only}']) {
+      assert.equal((await headerFor({ COMMONPOST_MCP_READ_ONLY: value })).header, defaultHeader, JSON.stringify(value));
     }
   });
 

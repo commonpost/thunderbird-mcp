@@ -80,9 +80,13 @@ const byName = Object.fromEntries(tools.map(t => [t.name, t]));
 // About 230 more characters (November 2026): a report becomes a draft, because the link the tool returned could
 // not be opened from a terminal and the options page was one more place to go; `send` lets the assistant send it
 // once the user said yes, where they allowed that. No new tool.
+// About 910 more characters (December 2026): saveDir, saveEml and ifExists on getMessage and getMessages. A user
+// who files the mail of a client in a project folder had no way to get the files there from Claude Desktop, whose
+// sessions do not reach the temp folder: the assistant paged the raw source through the conversation, 200,000
+// characters at a time. saveDir is refused outside the folders the user lists in the options. No new tool.
 const MAX_TOOLS = 43;
 const MAX_TOOL_CHARS = 4100;
-const MAX_TOTAL_CHARS = 59400; // saveDir, saveEml and ifExists on getMessage/getMessages (was 58490)
+const MAX_TOTAL_CHARS = 59400;
 const MIN_DESCRIPTION_CHARS = 30;
 const BOUNDED_RESULT_TOOLS = {
   searchMessages: 'maxResults', getRecentMessages: 'maxResults', searchContacts: 'maxResults',

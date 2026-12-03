@@ -165,6 +165,16 @@
       color: var(--muted);
       min-width: 130px;
     }
+    .token-row textarea {
+      flex: 1 1 360px;
+      min-width: 0;
+      font-family: monospace;
+      font-size: 13px;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      resize: vertical;
+    }
     .token-row input[type="text"] {
       flex: 1 1 360px;
       min-width: 0;
@@ -565,6 +575,17 @@
     </li>
   </ul>
   <p class="save-row"><span id="saveEncryptedContentStatus" class="save-status" role="status" aria-live="polite"></span></p>
+</div>
+
+<div class="section" id="saveFoldersSection">
+  <h2 data-i18n="saveFoldersHeading">Saved files</h2>
+  <p class="mode-note" data-i18n="saveFoldersIntro">Attachments and messages that an assistant saves go to a temporary folder. An assistant can ask for another folder (saveDir): it is refused unless that folder is listed below, or lies inside a listed one. No folder is listed by default.</p>
+  <div class="token-row">
+    <label for="saveFolders" data-i18n="saveFoldersLabel">Folders where assistants may save</label>
+    <textarea id="saveFolders" rows="3" autocomplete="off" spellcheck="false" disabled></textarea>
+  </div>
+  <p class="setting-help" data-i18n="saveFoldersHelp">One folder per line, with its full path. A file saved there keeps the name its sender gave it: list folders for documents, never a folder whose content the system runs.</p>
+  <p class="save-row"><span id="saveFoldersStatus" class="save-status" role="status" aria-live="polite"></span></p>
 </div>
 
 <div class="section" id="reportSection">

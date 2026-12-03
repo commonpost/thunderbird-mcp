@@ -284,6 +284,8 @@ const DEFAULT_RESULTS = {
   mailProblemReport: { max: 20, reports: [] },
   getReportDelivery: { reportDelivery: "draft" },
   setReportDelivery: { success: true },
+  getSaveFolders: { saveFolders: "" },
+  setSaveFolders: { success: true, saveFolders: "" },
 };
 
 // browser.i18n.getMessage on extension/_locales/en/messages.json, as Thunderbird resolves it: the $NAME$
@@ -485,7 +487,7 @@ describe("options page: markup and script stay in sync", () => {
     for (const name of [
       "getServerInfo", "getCurrentAuthToken", "getStableAuthToken", "getAccountAccessConfig", "getToolAccessConfig",
       "getBlockSkipReview", "getBlockCalendarSkipReview", "getBlockFilterForwardReply", "getAllowEncryptedContent",
-      "getListenAll", "getBridgeStatus", "getProblemReports", "getReportDelivery",
+      "getListenAll", "getBridgeStatus", "getProblemReports", "getReportDelivery", "getSaveFolders",
     ]) {
       assert.equal(page.callsTo(name).length, 1, name);
     }
@@ -2348,6 +2350,48 @@ describe("options page: reports from assistants", () => {
     const li = page.$("reportList").children[0];
     assert.ok(li.children[0].textContent.startsWith("Bogue \u2014 "));
     assert.deepEqual(labels(li), ["Ouvrir comme issue GitHub", "Envoyer par courriel", "Copier", "Supprimer"]);
+  });
+});
+
+describe("options page: folders where assistants may save", () => {
+  it("shows the saved list and unlocks the field", async () => {
+    const page = await openPage({ getSaveFolders: { saveFolders: "C:\\Clients\nD:\\Projects" } });
+    assert.equal(page.$("saveFolders").value, "C:\\Clients\nD:\\Projects");
+    assert.equal(page.$("saveFolders").disabled, false);
+    assert.equal(page.$("saveFoldersStatus").textContent, "");
+  });
+
+  it("keeps the field locked and says why when the list cannot be read", async () => {
+    const page = await openPage({ getSaveFolders: () => { throw new Error("pref unreadable"); } });
+    assert.equal(page.$("saveFolders").disabled, true);
+    assert.equal(page.$("saveFoldersStatus").textContent, "Error loading setting: pref unreadable");
+  });
+
+  it("saves the list when the field is left and shows it as the add-on kept it", async () => {
+    const page = await openPage({ setSaveFolders: { success: true, saveFolders: "C:\\Clients" } });
+    page.$("saveFolders").value = " C:/Clients/ ";
+    await page.fire(page.$("saveFolders"), "change");
+    assert.deepEqual(page.callsTo("setSaveFolders"), [[" C:/Clients/ "]]);
+    assert.equal(page.$("saveFolders").value, "C:\\Clients");
+    assert.equal(markOf(page.$("saveFolders")).textContent, "✓ Saved.");
+  });
+
+  it("an emptied list is saved as empty", async () => {
+    const page = await openPage({ getSaveFolders: { saveFolders: "C:\\Clients" }, setSaveFolders: { success: true, saveFolders: "" } });
+    page.$("saveFolders").value = "";
+    await page.fire(page.$("saveFolders"), "change");
+    assert.deepEqual(page.callsTo("setSaveFolders"), [[""]]);
+    assert.equal(page.$("saveFolders").value, "");
+  });
+
+  it("a refused list stays in the field with the reason, and nothing is marked saved", async () => {
+    const page = await openPage({ setSaveFolders: { error: "C:\\: a whole drive is too wide, name a folder" } });
+    page.$("saveFolders").value = "C:\\";
+    await page.fire(page.$("saveFolders"), "change");
+    assert.equal(page.$("saveFolders").value, "C:\\");
+    const mark = markOf(page.$("saveFolders"));
+    assert.match(mark.textContent, /a whole drive is too wide/);
+    assert.doesNotMatch(mark.textContent, /Saved/);
   });
 });
 

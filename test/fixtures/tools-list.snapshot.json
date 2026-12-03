@@ -236,7 +236,7 @@
           },
           "saveDir": {
             "type": "string",
-            "description": "Absolute folder to save in instead of temp; created if missing; original file names"
+            "description": "Folder to save in instead of temp: one the user allowed in Options, or inside it; created if missing; original file names"
           },
           "ifExists": {
             "type": "string",
@@ -340,7 +340,7 @@
           },
           "saveDir": {
             "type": "string",
-            "description": "Absolute folder to save in instead of temp; created if missing; original file names"
+            "description": "Folder to save in instead of temp: one the user allowed in Options, or inside it; created if missing; original file names"
           },
           "ifExists": {
             "type": "string",

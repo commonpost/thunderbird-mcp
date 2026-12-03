@@ -1073,6 +1073,22 @@
     "message": "Reports",
     "description": "Link of the page navigation to the Reports from assistants section."
   },
+  "saveFoldersHeading": {
+    "message": "Saved files",
+    "description": "Heading of the section on where assistants may save files."
+  },
+  "saveFoldersIntro": {
+    "message": "Attachments and messages that an assistant saves go to a temporary folder. An assistant can ask for another folder (saveDir): it is refused unless that folder is listed below, or lies inside a listed one. No folder is listed by default.",
+    "description": "Introduction of the section. Keep saveDir as is."
+  },
+  "saveFoldersLabel": {
+    "message": "Folders where assistants may save",
+    "description": "Label of the text area."
+  },
+  "saveFoldersHelp": {
+    "message": "One folder per line, with its full path. A file saved there keeps the name its sender gave it: list folders for documents, never a folder whose content the system runs.",
+    "description": "Help under the text area."
+  },
   "reportHeading": {
     "message": "Reports from assistants",
     "description": "Heading of the section listing the reports saved by the reportProblem tool."

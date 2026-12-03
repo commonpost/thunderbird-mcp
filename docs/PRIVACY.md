@@ -23,6 +23,9 @@ collects no data and sends nothing to its developers or to any third party.
   add-on cannot see your answer, so it then sends when the assistant says you agreed: to that mailbox only, from
   your default address, three times in 24 hours at most, with a copy in your Sent folder, and the message says that
   you may not have read it. You can also choose that no draft is made.
+- Attachments and messages are written to disk only when an assistant asks for it (`saveAttachments`, `saveEml`):
+  in your temporary directory, or in a folder the assistant names, which is refused unless you listed that folder
+  (or one that contains it) in the options page. No folder is listed by default.
 - The session token the add-on writes for the bridge lives in a file of your temporary directory, readable by your
   user only, and is replaced at each Thunderbird start.
 - The bridge keeps the last tool list Thunderbird gave it (tool names, descriptions and parameters; no mail and no

@@ -40,7 +40,9 @@ These notes add to the server's instructions; each tool's description stays the 
 - `getMessage` caps the body at 20,000 characters by default; `bodyTruncated` and `nextBodyOffset` tell where to
   continue with `bodyOffset`.
 - `saveAttachments: true` writes the attachments to files under the system's temporary directory
-  (`commonpost-mcp/<messageId>/`). Use it only when the user needs the files.
+  (`commonpost-mcp/<messageId>/`). Use it only when the user needs the files. `saveDir` saves them elsewhere, only
+  in a folder the user listed in the options of the add-on (Saved files) or inside one; if it is refused, tell the
+  user, who alone can add a folder. `saveEml: true` also saves the message as an .eml file.
 
 ## Write: only the result says what happened
 
