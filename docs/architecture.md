@@ -79,8 +79,10 @@ dependencies (`package.json` lists only `devDependencies`). It:
 - waits 30 s for an ordinary call and 180 s for a call that may send directly or save a draft
   (`requestOptionsFor`);
 - with `COMMONPOST_MCP_READ_ONLY` set to `1` or `true`, lists only the tools the add-on marks `readOnlyHint`, plus
-  `getMessage` and `getMessages` without `saveAttachments` (`readOnlyToolList`), and refuses any other `tools/call`
-  before the attachment step, after asking the add-on for its current tool list (`readOnlyRefusal`).
+  `getMessage` and `getMessages` without `saveAttachments` and `saveEml` (`readOnlyToolList`), and refuses any other
+  `tools/call` before the attachment step, after asking the add-on for its current tool list (`readOnlyRefusal`).
+  Its header says whether the mode is on (`ro=1` or `ro=0`): the add-on refuses `saveEml` and `saveDir` unless it
+  reads `ro=0` (`bridgeSaveRefusal`), so a bridge too old to know those parameters cannot let them through.
 
 ### Packagings of the bridge
 

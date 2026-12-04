@@ -2099,7 +2099,10 @@ function versionCore(version) {
   return match ? `${match[1]}.${match[2]}.${match[3]}` : null;
 }
 
-// Sent on every request to the add-on, in X-Commonpost-Bridge: "<X.Y.Z>; packaging=<mcpb|file>[; profile=<name>]".
+// Sent on every request to the add-on, in X-Commonpost-Bridge:
+// "<X.Y.Z>; packaging=<mcpb|file>; ro=<0|1>[; profile=<name>]" (BRIDGE_HEADER, below READ_ONLY).
+// ro says whether this bridge runs in read-only mode: the add-on refuses saveEml and saveDir unless it reads ro=0,
+// so a bridge that does not know those parameters never lets them through in read-only mode.
 // packaging is "mcpb" only when the .mcpb manifest sets COMMONPOST_MCP_PACKAGING=mcpb; profile is reserved for
 // per-client tool sets (the add-on only shows it for now) and sent only when valid; its value is never logged.
 const BRIDGE_PROFILE_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -2111,11 +2114,10 @@ const PROFILE = (() => {
   debugLog('COMMONPOST_MCP_PROFILE ignored: 1 to 32 characters among a-z, 0-9 and -, not starting with -');
   return null;
 })();
-const BRIDGE_HEADER = `${versionCore(BRIDGE_VERSION) ?? '0.0.0'}; packaging=${PACKAGING}` + (PROFILE ? `; profile=${PROFILE}` : '');
 
 // COMMONPOST_MCP_READ_ONLY=1 (or true), set in the MCP client's configuration: read-only mode. tools/list keeps the
-// tools the add-on marks read-only (readOnlyHint), plus getMessage and getMessages without saveAttachments, their
-// only write; tools/call refuses any other tool here, before anything reaches Thunderbird. A defence in depth: the
+// tools the add-on marks read-only (readOnlyHint), plus getMessage and getMessages without saveAttachments and
+// saveEml, their only writes; tools/call refuses any other tool here, before anything reaches Thunderbird. A defence in depth: the
 // add-on's own account and tool settings stay the authority. "", "0" and "false" leave it off. Any other value, an
 // unexpanded ${...} placeholder included, leaves it off too, with a line on stderr even without COMMONPOST_MCP_DEBUG:
 // a typo must not pass for read-only mode in silence. The value itself is never logged.
@@ -2127,9 +2129,14 @@ const READ_ONLY = (() => {
     'read-only mode is OFF\n');
   return false;
 })();
-// Read tools whose saveAttachments writes files: kept in read-only mode, without that parameter.
+const BRIDGE_HEADER = `${versionCore(BRIDGE_VERSION) ?? '0.0.0'}; packaging=${PACKAGING}; ro=${READ_ONLY ? 1 : 0}` +
+  (PROFILE ? `; profile=${PROFILE}` : '');
+// Read tools whose saveAttachments and saveEml write files: kept in read-only mode, without those parameters
+// (and without saveDir and ifExists, which only say where and how they write).
 const ATTACHMENT_SAVING_READ_TOOLS = new Set(['getMessage', 'getMessages']);
-const READ_ONLY_TOOL_NOTE = 'Read-only mode (COMMONPOST_MCP_READ_ONLY): saveAttachments is not available.';
+const FILE_WRITING_PARAMS = ['saveAttachments', 'saveEml'];
+const READ_ONLY_REMOVED_PARAMS = new Set([...FILE_WRITING_PARAMS, 'saveDir', 'ifExists']);
+const READ_ONLY_TOOL_NOTE = 'Read-only mode (COMMONPOST_MCP_READ_ONLY): saveAttachments and saveEml are not available.';
 const READ_ONLY_INSTRUCTIONS = 'Read-only mode: only tools that change nothing are available; ' +
   'mail, drafts, contacts, calendars and filters cannot be changed through this server.';
 const TOOL_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -2153,14 +2160,14 @@ function readOnlyToolList(tools) {
 function withoutSaveAttachments(tool) {
   const schema = tool.inputSchema && typeof tool.inputSchema === 'object' ? tool.inputSchema : { type: 'object' };
   const properties = { ...(schema.properties && typeof schema.properties === 'object' ? schema.properties : {}) };
-  delete properties.saveAttachments;
+  for (const name of READ_ONLY_REMOVED_PARAMS) delete properties[name];
   const inputSchema = { ...schema, properties };
-  if (Array.isArray(schema.required)) inputSchema.required = schema.required.filter((n) => n !== 'saveAttachments');
+  if (Array.isArray(schema.required)) inputSchema.required = schema.required.filter((n) => !READ_ONLY_REMOVED_PARAMS.has(n));
   return {
     ...tool,
     description: typeof tool.description === 'string' ? `${tool.description} ${READ_ONLY_TOOL_NOTE}` : READ_ONLY_TOOL_NOTE,
     inputSchema,
-    // Without saveAttachments these tools only read.
+    // Without saveAttachments and saveEml these tools only read.
     annotations: { ...(tool.annotations || {}), readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   };
 }
@@ -2188,12 +2195,15 @@ async function readOnlyRefusal(message) {
       '(COMMONPOST_MCP_READ_ONLY), which allows only tools that change nothing. Only the user can turn it off, ' +
       "in the MCP client's configuration.");
   }
-  const saveAttachments = message.params?.arguments?.saveAttachments;
-  if (ATTACHMENT_SAVING_READ_TOOLS.has(shown) && saveAttachments !== undefined && saveAttachments !== null
-      && saveAttachments !== false) {
-    return toolErrorResponse(message.id,
-      'saveAttachments is not available: the bridge runs in read-only mode (COMMONPOST_MCP_READ_ONLY). ' +
-      'Call again without it.');
+  if (ATTACHMENT_SAVING_READ_TOOLS.has(shown)) {
+    for (const param of FILE_WRITING_PARAMS) {
+      const value = message.params?.arguments?.[param];
+      if (value !== undefined && value !== null && value !== false) {
+        return toolErrorResponse(message.id,
+          `${param} is not available: the bridge runs in read-only mode (COMMONPOST_MCP_READ_ONLY). ` +
+          'Call again without it.');
+      }
+    }
   }
   return null;
 }

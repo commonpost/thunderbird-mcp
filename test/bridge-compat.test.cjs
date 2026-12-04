@@ -29,7 +29,7 @@ this.x = {
   BRIDGES_SEEN_MAX, versionCoreOf, compareVersionCores, parseBridgeHeader, bridgeFloorArmed, bridgeState,
   bridgeCompatDecision, bridgeReleaseUrl, bridgePhrase, bridgeAdvice, bridgeAddOn, bridgeNoticeText, bridgeRefusalText,
   bridgeModeRefusal, isRawDirectSend, rememberBridge, armBridgeNotice, takeBridgeNotice, appendBridgeNotice, bridgeUpdateNoteText,
-  bridgeStatusView, takeBridgeAlert, bridgeAlertContent,
+  bridgeStatusView, takeBridgeAlert, bridgeAlertContent, bridgeReadOnlyOf, bridgeSaveRefusal,
 };`, sandbox);
 const x = sandbox.x;
 
@@ -212,6 +212,60 @@ describe('texts', () => {
     assert.equal(x.bridgeReleaseUrl('0.0.0'), LATEST);
     assert.equal(x.bridgeReleaseUrl(null), LATEST);
     assert.equal(x.bridgeReleaseUrl('0.12.0'), `${TAG}0.12.0`);
+  });
+});
+
+describe('bridgeReadOnlyOf', () => {
+  it('reads ro=0 and ro=1, and nothing else', () => {
+    assert.equal(x.bridgeReadOnlyOf('0.28.0; packaging=file; ro=0'), false);
+    assert.equal(x.bridgeReadOnlyOf('0.28.0; packaging=mcpb; ro=1; profile=x'), true);
+    assert.equal(x.bridgeReadOnlyOf('0.28.0; ro = 1 ; packaging=file'), true);
+    for (const raw of [undefined, null, 7, '', '0.20.0; packaging=file', '0.28.0; packaging=file; ro=', '0.28.0; packaging=file; ro=2',
+      '0.28.0; packaging=file; ro=false', '0.28.0; packaging=file; RO=0', '0.28.0; packaging=file; ro=0, x', 'ro=0',
+      `0.28.0; packaging=file; ro=0; ${'a'.repeat(260)}`]) {
+      assert.equal(x.bridgeReadOnlyOf(raw), null, String(raw).slice(0, 60));
+    }
+  });
+
+  it('keeps the first of two values', () => {
+    assert.equal(x.bridgeReadOnlyOf('0.28.0; ro=1; ro=0'), true);
+    assert.equal(x.bridgeReadOnlyOf('0.28.0; ro=x; ro=0'), null);
+  });
+});
+
+describe('bridgeSaveRefusal', () => {
+  const OLD = info('0.20.0');
+  const refusal = (name, args, readOnly, bridge = OLD) => x.bridgeSaveRefusal(name, args, bridge, readOnly, '0.28.0');
+
+  it('lets saveEml and saveDir through only for a bridge that says it is not in read-only mode', () => {
+    for (const name of ['getMessage', 'getMessages']) {
+      assert.equal(refusal(name, { saveEml: true }, false), null);
+      assert.equal(refusal(name, { saveAttachments: true, saveDir: '/jobs' }, false), null);
+    }
+  });
+
+  it('refuses them in read-only mode', () => {
+    assert.equal(refusal('getMessage', { saveEml: true }, true),
+      'saveEml is not available: the bridge runs in read-only mode (COMMONPOST_MCP_READ_ONLY). Call again without it.');
+    assert.equal(refusal('getMessages', { saveAttachments: true, saveDir: '/jobs' }, true),
+      'saveDir is not available: the bridge runs in read-only mode (COMMONPOST_MCP_READ_ONLY). Call again without it.');
+  });
+
+  it('refuses them for a bridge that does not say, with how to update it', () => {
+    assert.equal(refusal('getMessage', { saveEml: true }, null),
+      `Commonpost (please tell the user): saveEml needs a newer MCP bridge, and this bridge is version 0.20.0: it does not say whether it runs in read-only mode, where nothing may be written. Nothing was saved. ${ADVICE_FILE} Release page: ${TAG}0.28.0`);
+    assert.match(refusal('getMessages', { saveDir: '/jobs', saveAttachments: true }, null, NONE), /^Commonpost \(please tell the user\): saveDir needs a newer MCP bridge, and this bridge does not report its version/);
+    assert.match(refusal('getMessage', { saveEml: true }, null, info('0.20.0', 'mcpb')), /Download the \.mcpb bundle/);
+  });
+
+  it('leaves every other call alone, saveAttachments included', () => {
+    for (const readOnly of [true, false, null]) {
+      assert.equal(refusal('getMessage', { saveAttachments: true }, readOnly), null);
+      assert.equal(refusal('getMessage', { saveEml: false, saveDir: null }, readOnly), null);
+      assert.equal(refusal('getMessage', {}, readOnly), null);
+      assert.equal(refusal('getMessage', null, readOnly), null);
+      assert.equal(refusal('saveDraft', { saveEml: true, saveDir: '/jobs' }, readOnly), null);
+    }
   });
 });
 
