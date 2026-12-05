@@ -1078,16 +1078,56 @@
     "description": "Heading of the section on where assistants may save files. The English name stays in parentheses: the add-on's messages to the assistant name the section in English."
   },
   "saveFoldersIntro": {
-    "message": "Les pièces jointes et les messages qu'un assistant enregistre vont dans un dossier temporaire. Un assistant peut demander un autre dossier (saveDir) : c'est refusé, sauf si ce dossier figure ci-dessous ou se trouve dans un dossier de la liste. Aucun dossier n'est inscrit par défaut.",
-    "description": "Introduction of the section. Keep saveDir as is."
+    "message": "Les assistants enregistrent les pièces jointes et les messages dans un dossier temporaire. Pour leur permettre d'enregistrer ailleurs, ajoutez un dossier : ils pourront enregistrer dans ce dossier et ses sous-dossiers, et nulle part ailleurs.",
+    "description": "Introduction of the section."
   },
-  "saveFoldersLabel": {
-    "message": "Dossiers où les assistants peuvent enregistrer",
-    "description": "Label of the text area."
+  "saveFoldersEmpty": {
+    "message": "Aucun dossier ajouté pour l'instant.",
+    "description": "Shown when the list of folders is empty."
+  },
+  "saveFoldersAdd": {
+    "message": "Ajouter un dossier…",
+    "description": "Button that opens the system's folder picker."
+  },
+  "saveFoldersPickTitle": {
+    "message": "Dossier où les assistants peuvent enregistrer",
+    "description": "Title of the folder picker window."
+  },
+  "saveFoldersPathLabel": {
+    "message": "Ou tapez son chemin complet",
+    "description": "Label of the field to type a folder path instead of picking it."
+  },
+  "saveFoldersPathAdd": {
+    "message": "Ajouter",
+    "description": "Button that adds the typed path to the list."
+  },
+  "saveFoldersRemove": {
+    "message": "Retirer",
+    "description": "Button that removes a folder from the list."
+  },
+  "saveFoldersAdded": {
+    "message": "Ajouté : $FOLDER$",
+    "description": "Status after a folder was added.",
+    "placeholders": {
+      "folder": {
+        "content": "$1",
+        "example": "C:\\Users\\me\\Documents\\Clients"
+      }
+    }
+  },
+  "saveFoldersRemoved": {
+    "message": "Retiré : $FOLDER$",
+    "description": "Status after a folder was removed.",
+    "placeholders": {
+      "folder": {
+        "content": "$1",
+        "example": "C:\\Users\\me\\Documents\\Clients"
+      }
+    }
   },
   "saveFoldersHelp": {
-    "message": "Un dossier par ligne, avec son chemin complet. Un fichier enregistré là garde le nom donné par son expéditeur : inscrivez des dossiers de documents, jamais un dossier dont le système exécute le contenu.",
-    "description": "Help under the text area."
+    "message": "Un fichier enregistré là garde le nom donné par son expéditeur : choisissez un dossier de documents, jamais un dossier dont le système exécute le contenu.",
+    "description": "Help under the list."
   },
   "reportHeading": {
     "message": "Signalements des assistants",

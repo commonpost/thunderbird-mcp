@@ -111,6 +111,13 @@
     .account-list li.bridge-entry {
       display: block;
     }
+    .save-folder code {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-family: monospace;
+      font-size: 13px;
+    }
     .bridge-steps {
       margin: 4px 0 4px;
       padding-left: 22px;
@@ -164,16 +171,6 @@
     .token-row label {
       color: var(--muted);
       min-width: 130px;
-    }
-    .token-row textarea {
-      flex: 1 1 360px;
-      min-width: 0;
-      font-family: monospace;
-      font-size: 13px;
-      padding: 6px 8px;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      resize: vertical;
     }
     .token-row input[type="text"] {
       flex: 1 1 360px;
@@ -579,12 +576,18 @@
 
 <div class="section" id="saveFoldersSection">
   <h2 data-i18n="saveFoldersHeading">Saved files</h2>
-  <p class="mode-note" data-i18n="saveFoldersIntro">Attachments and messages that an assistant saves go to a temporary folder. An assistant can ask for another folder (saveDir): it is refused unless that folder is listed below, or lies inside a listed one. No folder is listed by default.</p>
-  <div class="token-row">
-    <label for="saveFolders" data-i18n="saveFoldersLabel">Folders where assistants may save</label>
-    <textarea id="saveFolders" rows="3" autocomplete="off" spellcheck="false" disabled></textarea>
+  <p class="mode-note" data-i18n="saveFoldersIntro">Assistants save attachments and messages in a temporary folder. To let them save somewhere else, add a folder: they may then save in it and in its subfolders, and nowhere else.</p>
+  <p class="mode-note" data-i18n="saveFoldersEmpty" id="saveFoldersEmpty" hidden>No folder added yet.</p>
+  <ul class="account-list" id="saveFoldersList"></ul>
+  <div class="save-row">
+    <button id="saveFoldersAddBtn" data-i18n="saveFoldersAdd" disabled>Add a folder…</button>
   </div>
-  <p class="setting-help" data-i18n="saveFoldersHelp">One folder per line, with its full path. A file saved there keeps the name its sender gave it: list folders for documents, never a folder whose content the system runs.</p>
+  <div class="token-row">
+    <label for="saveFolderPath" data-i18n="saveFoldersPathLabel">Or type its full path</label>
+    <input type="text" id="saveFolderPath" autocomplete="off" spellcheck="false" disabled>
+    <button id="saveFolderPathBtn" class="secondary" data-i18n="saveFoldersPathAdd" disabled>Add</button>
+  </div>
+  <p class="setting-help" data-i18n="saveFoldersHelp">A file saved there keeps the name its sender gave it: choose a folder for documents, never one whose content the system runs.</p>
   <p class="save-row"><span id="saveFoldersStatus" class="save-status" role="status" aria-live="polite"></span></p>
 </div>
 

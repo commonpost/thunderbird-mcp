@@ -1078,16 +1078,56 @@
     "description": "Heading of the section on where assistants may save files."
   },
   "saveFoldersIntro": {
-    "message": "Attachments and messages that an assistant saves go to a temporary folder. An assistant can ask for another folder (saveDir): it is refused unless that folder is listed below, or lies inside a listed one. No folder is listed by default.",
-    "description": "Introduction of the section. Keep saveDir as is."
+    "message": "Assistants save attachments and messages in a temporary folder. To let them save somewhere else, add a folder: they may then save in it and in its subfolders, and nowhere else.",
+    "description": "Introduction of the section."
   },
-  "saveFoldersLabel": {
-    "message": "Folders where assistants may save",
-    "description": "Label of the text area."
+  "saveFoldersEmpty": {
+    "message": "No folder added yet.",
+    "description": "Shown when the list of folders is empty."
+  },
+  "saveFoldersAdd": {
+    "message": "Add a folder…",
+    "description": "Button that opens the system's folder picker."
+  },
+  "saveFoldersPickTitle": {
+    "message": "Folder where assistants may save",
+    "description": "Title of the folder picker window."
+  },
+  "saveFoldersPathLabel": {
+    "message": "Or type its full path",
+    "description": "Label of the field to type a folder path instead of picking it."
+  },
+  "saveFoldersPathAdd": {
+    "message": "Add",
+    "description": "Button that adds the typed path to the list."
+  },
+  "saveFoldersRemove": {
+    "message": "Remove",
+    "description": "Button that removes a folder from the list."
+  },
+  "saveFoldersAdded": {
+    "message": "Added: $FOLDER$",
+    "description": "Status after a folder was added.",
+    "placeholders": {
+      "folder": {
+        "content": "$1",
+        "example": "C:\\Users\\me\\Documents\\Clients"
+      }
+    }
+  },
+  "saveFoldersRemoved": {
+    "message": "Removed: $FOLDER$",
+    "description": "Status after a folder was removed.",
+    "placeholders": {
+      "folder": {
+        "content": "$1",
+        "example": "C:\\Users\\me\\Documents\\Clients"
+      }
+    }
   },
   "saveFoldersHelp": {
-    "message": "One folder per line, with its full path. A file saved there keeps the name its sender gave it: list folders for documents, never a folder whose content the system runs.",
-    "description": "Help under the text area."
+    "message": "A file saved there keeps the name its sender gave it: choose a folder for documents, never one whose content the system runs.",
+    "description": "Help under the list."
   },
   "reportHeading": {
     "message": "Reports from assistants",
