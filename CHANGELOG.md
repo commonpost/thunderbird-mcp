@@ -6,6 +6,14 @@ this repository.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-05
+
+- New: an assistant can save a message as a `.eml` file (`saveEml`), and save attachments and messages in a folder
+  of yours instead of the temp folder (`saveDir`), under their original names. Nothing is saved outside the folders
+  you list in the options page, under **Saved files**; the list is empty until you add one.
+- **Bridge 0.28.0, changed.** Updating it is optional: only `saveEml` and `saveDir` need the new bridge, and
+  everything else works as before with the one you have.
+
 ### Added
 
 - `getMessage` and `getMessages`: `saveDir` saves into a folder the assistant names (absolute path, created if
