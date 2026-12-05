@@ -26,7 +26,7 @@ concurrency:
 
 env:
   LAB_REPO: commonpost/thunderbird-mcp-lab
-  LAB_SHA: 876a7b1f1de8573fdd4353d260f75345d0d0dc71
+  LAB_SHA: ec952b267c8dffe70ea67c8eb1142f0ecd6b79dd
 
 jobs:
   coverage:
