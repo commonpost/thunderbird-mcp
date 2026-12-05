@@ -6,6 +6,12 @@ this repository.
 
 ## [Unreleased]
 
+### Changed
+
+- Options page, **Saved files**: the folders where assistants may save are now a list. **Add a folder…** opens the
+  system's folder picker, each folder has a **Remove** button, and a path can still be typed. The text area with one
+  folder per line is gone; the folders already listed are kept.
+
 ## [0.28.0] - 2026-12-05
 
 - New: an assistant can save a message as a `.eml` file (`saveEml`), and save attachments and messages in a folder
