@@ -21474,6 +21474,22 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
           return { success: true, saveFolders: parsed.folders.join("\n") };
         },
 
+        // The system's folder picker, for the options page: the path chosen, or null when the user cancels.
+        // Nothing is stored here; the page then calls setSaveFolders, which checks the path.
+        pickSaveFolder: async function(title) {
+          const win = Services.wm.getMostRecentWindow("mail:3pane");
+          if (!win) return { error: "No Thunderbird window to show the folder picker in" };
+          try {
+            const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+            picker.init(win.browsingContext, typeof title === "string" ? title.slice(0, 200) : "", Ci.nsIFilePicker.modeGetFolder);
+            const answer = await new Promise((resolve) => { picker.open(resolve); });
+            if (answer !== Ci.nsIFilePicker.returnOK || !picker.file) return { path: null };
+            return { path: picker.file.path };
+          } catch (e) {
+            return { error: `The folder picker did not open: ${e.message}` };
+          }
+        },
+
         getReportDelivery: async function() {
           return { reportDelivery: reportDeliveryPref() };
         },

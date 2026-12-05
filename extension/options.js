@@ -1247,37 +1247,111 @@ async function loadReports() {
 
 // The folders where saveDir may save: saved when the field is left; a list that is refused is not written,
 // and the field says why.
-const saveFoldersInput = document.getElementById("saveFolders");
+const saveFoldersList = document.getElementById("saveFoldersList");
+const saveFoldersEmpty = document.getElementById("saveFoldersEmpty");
+const saveFoldersAddBtn = document.getElementById("saveFoldersAddBtn");
+const saveFolderPathInput = document.getElementById("saveFolderPath");
+const saveFolderPathBtn = document.getElementById("saveFolderPathBtn");
 const saveFoldersStatus = document.getElementById("saveFoldersStatus");
+let saveFolders = [];
+let saveFolderRemoveButtons = [];
+
+saveFolderPathInput.placeholder = /^Win/.test(navigator.platform) ? "C:\\Users\\…\\Documents\\Clients" : "/home/…/Documents/clients";
+
+function setSaveFoldersStatus(text, error = false) {
+  saveFoldersStatus.textContent = text;
+  saveFoldersStatus.className = error ? "save-status error" : "save-status";
+}
+
+function setSaveFoldersDisabled(disabled) {
+  saveFoldersAddBtn.disabled = disabled;
+  saveFolderPathInput.disabled = disabled;
+  saveFolderPathBtn.disabled = disabled;
+  for (const button of saveFolderRemoveButtons) button.disabled = disabled;
+}
+
+function renderSaveFolders(text) {
+  saveFolders = (text || "").split("\n").filter(Boolean);
+  saveFoldersList.textContent = "";
+  saveFolderRemoveButtons = [];
+  for (const folder of saveFolders) {
+    const li = document.createElement("li");
+    li.className = "save-folder";
+    const path = document.createElement("code");
+    path.textContent = folder;
+    li.appendChild(path);
+    const remove = document.createElement("button");
+    remove.className = "secondary";
+    remove.textContent = t("saveFoldersRemove", null, "Remove");
+    remove.setAttribute("aria-label", `${remove.textContent}: ${folder}`);
+    remove.addEventListener("click", () => {
+      storeSaveFolders(saveFolders.filter((f) => f !== folder), t("saveFoldersRemoved", [folder], `Removed: ${folder}`));
+    });
+    li.appendChild(remove);
+    saveFolderRemoveButtons.push(remove);
+    saveFoldersList.appendChild(li);
+  }
+  saveFoldersEmpty.hidden = saveFolders.length > 0;
+}
 
 async function loadSaveFolders() {
   try {
-    const { saveFolders } = await browser.commonpostMcp.getSaveFolders();
-    saveFoldersInput.value = saveFolders || "";
-    saveFoldersInput.disabled = false;
-    saveFoldersStatus.textContent = "";
+    const { saveFolders: text } = await browser.commonpostMcp.getSaveFolders();
+    renderSaveFolders(text);
+    setSaveFoldersDisabled(false);
+    setSaveFoldersStatus("");
   } catch (e) {
-    saveFoldersStatus.textContent = t("errorLoadingSetting", [e.message], `Error loading setting: ${e.message}`);
-    saveFoldersStatus.className = "save-status error";
+    setSaveFoldersStatus(t("errorLoadingSetting", [e.message], `Error loading setting: ${e.message}`), true);
   }
 }
 
 const queueSaveFoldersSave = serialQueue();
 
-saveFoldersInput.addEventListener("change", () => {
+// Stores the whole list; the add-on checks every line again and answers the list as it kept it.
+function storeSaveFolders(folders, done) {
   return queueSaveFoldersSave(async () => {
+    setSaveFoldersDisabled(true);
     try {
-      const result = await browser.commonpostMcp.setSaveFolders(saveFoldersInput.value);
+      const result = await browser.commonpostMcp.setSaveFolders(folders.join("\n"));
       if (result.error) {
-        markControl(saveFoldersInput, result.error, true);
-        return;
+        setSaveFoldersStatus(result.error, true);
+        return false;
       }
-      saveFoldersInput.value = result.saveFolders ?? saveFoldersInput.value;
-      markSaved(saveFoldersInput);
+      renderSaveFolders(result.saveFolders);
+      setSaveFoldersStatus(`\u2713 ${done}`);
+      return true;
     } catch (e) {
-      markControl(saveFoldersInput, errorText(e), true);
+      setSaveFoldersStatus(errorText(e), true);
+      return false;
+    } finally {
+      setSaveFoldersDisabled(false);
     }
   });
+}
+
+function addSaveFolder(folder) {
+  return storeSaveFolders([...saveFolders, folder], t("saveFoldersAdded", [folder], `Added: ${folder}`));
+}
+
+saveFoldersAddBtn.addEventListener("click", async () => {
+  setSaveFoldersStatus("");
+  try {
+    const picked = await browser.commonpostMcp.pickSaveFolder(t("saveFoldersPickTitle", null, "Folder where assistants may save"));
+    if (picked.error) setSaveFoldersStatus(picked.error, true);
+    else if (picked.path) await addSaveFolder(picked.path);
+  } catch (e) {
+    setSaveFoldersStatus(errorText(e), true);
+  }
+});
+
+async function addTypedSaveFolder() {
+  const folder = saveFolderPathInput.value.trim();
+  if (!folder) return;
+  if (await addSaveFolder(folder)) saveFolderPathInput.value = "";
+}
+saveFolderPathBtn.addEventListener("click", addTypedSaveFolder);
+saveFolderPathInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") addTypedSaveFolder();
 });
 loadSaveFolders().catch(e => console.error("commonpost-mcp options:", "loadSaveFolders failed:", e));
 

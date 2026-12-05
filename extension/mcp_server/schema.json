@@ -99,6 +99,19 @@
         ]
       },
       {
+        "name": "pickSaveFolder",
+        "type": "function",
+        "async": true,
+        "description": "Open the system's folder picker for the options page; answers the path chosen (null when cancelled) and stores nothing",
+        "parameters": [
+          {
+            "name": "title",
+            "type": "string",
+            "description": "Title of the picker window"
+          }
+        ]
+      },
+      {
         "name": "getReportDelivery",
         "type": "function",
         "async": true,

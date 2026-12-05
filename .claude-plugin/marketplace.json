@@ -13,8 +13,8 @@
         "source": "git-subdir",
         "url": "https://github.com/commonpost/thunderbird-mcp.git",
         "path": "plugins/claude-code",
-        "ref": "v0.27.2",
-        "sha": "82fe80ebb4e478779a86b0d4343bc7bbd7eec44b"
+        "ref": "v0.28.0",
+        "sha": "360a6564edc84350097c390e12b9f5dbf8a5a30d"
       },
       "description": "Thunderbird mail, contacts, calendars and filters as MCP tools (needs the Commonpost MCP add-on in Thunderbird).",
       "category": "productivity",
