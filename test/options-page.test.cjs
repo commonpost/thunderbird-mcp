@@ -286,6 +286,7 @@ const DEFAULT_RESULTS = {
   setReportDelivery: { success: true },
   getSaveFolders: { saveFolders: "" },
   setSaveFolders: { success: true, saveFolders: "" },
+  pickSaveFolder: { path: null },
 };
 
 // browser.i18n.getMessage on extension/_locales/en/messages.json, as Thunderbird resolves it: the $NAME$
@@ -2354,44 +2355,118 @@ describe("options page: reports from assistants", () => {
 });
 
 describe("options page: folders where assistants may save", () => {
-  it("shows the saved list and unlocks the field", async () => {
+  const rows = (page) => page.$("saveFoldersList").children.map((li) => li.children[0].textContent);
+  const removeButton = (page, index) => page.$("saveFoldersList").children[index].children[1];
+  const controls = (page) => ["saveFoldersAddBtn", "saveFolderPath", "saveFolderPathBtn"].map((id) => page.$(id).disabled);
+
+  it("lists the folders, each with a Remove button, and unlocks the controls", async () => {
     const page = await openPage({ getSaveFolders: { saveFolders: "C:\\Clients\nD:\\Projects" } });
-    assert.equal(page.$("saveFolders").value, "C:\\Clients\nD:\\Projects");
-    assert.equal(page.$("saveFolders").disabled, false);
+    assert.deepEqual(rows(page), ["C:\\Clients", "D:\\Projects"]);
+    assert.equal(removeButton(page, 0).textContent, "Remove");
+    assert.equal(page.$("saveFoldersEmpty").hidden, true);
+    assert.deepEqual(controls(page), [false, false, false]);
     assert.equal(page.$("saveFoldersStatus").textContent, "");
   });
 
-  it("keeps the field locked and says why when the list cannot be read", async () => {
+  it("says that no folder is added when the list is empty", async () => {
+    const page = await openPage();
+    assert.deepEqual(rows(page), []);
+    assert.equal(page.$("saveFoldersEmpty").hidden, false);
+  });
+
+  it("keeps the controls locked and says why when the list cannot be read", async () => {
     const page = await openPage({ getSaveFolders: () => { throw new Error("pref unreadable"); } });
-    assert.equal(page.$("saveFolders").disabled, true);
+    assert.deepEqual(controls(page), [true, true, true]);
     assert.equal(page.$("saveFoldersStatus").textContent, "Error loading setting: pref unreadable");
   });
 
-  it("saves the list when the field is left and shows it as the add-on kept it", async () => {
-    const page = await openPage({ setSaveFolders: { success: true, saveFolders: "C:\\Clients" } });
-    page.$("saveFolders").value = " C:/Clients/ ";
-    await page.fire(page.$("saveFolders"), "change");
-    assert.deepEqual(page.callsTo("setSaveFolders"), [[" C:/Clients/ "]]);
-    assert.equal(page.$("saveFolders").value, "C:\\Clients");
-    assert.equal(markOf(page.$("saveFolders")).textContent, "✓ Saved.");
+  it("Add a folder opens the picker and stores the list with the folder picked", async () => {
+    const page = await openPage({
+      getSaveFolders: { saveFolders: "C:\\Clients" },
+      pickSaveFolder: { path: "D:\\Projects" },
+      setSaveFolders: { success: true, saveFolders: "C:\\Clients\nD:\\Projects" },
+    });
+    await page.click("saveFoldersAddBtn");
+    assert.deepEqual(page.callsTo("pickSaveFolder"), [["Folder where assistants may save"]]);
+    assert.deepEqual(page.callsTo("setSaveFolders"), [["C:\\Clients\nD:\\Projects"]]);
+    assert.deepEqual(rows(page), ["C:\\Clients", "D:\\Projects"]);
+    assert.equal(page.$("saveFoldersStatus").textContent, "\u2713 Added: D:\\Projects");
+    assert.deepEqual(controls(page), [false, false, false]);
   });
 
-  it("an emptied list is saved as empty", async () => {
-    const page = await openPage({ getSaveFolders: { saveFolders: "C:\\Clients" }, setSaveFolders: { success: true, saveFolders: "" } });
-    page.$("saveFolders").value = "";
-    await page.fire(page.$("saveFolders"), "change");
+  it("a cancelled picker changes nothing", async () => {
+    const page = await openPage({ getSaveFolders: { saveFolders: "C:\\Clients" } });
+    await page.click("saveFoldersAddBtn");
+    assert.deepEqual(page.callsTo("setSaveFolders"), []);
+    assert.deepEqual(rows(page), ["C:\\Clients"]);
+    assert.equal(page.$("saveFoldersStatus").textContent, "");
+  });
+
+  it("a picker that does not open says so, and the typed path still works", async () => {
+    const page = await openPage({
+      pickSaveFolder: { error: "The folder picker did not open: no window" },
+      setSaveFolders: { success: true, saveFolders: "C:\\Clients" },
+    });
+    await page.click("saveFoldersAddBtn");
+    assert.equal(page.$("saveFoldersStatus").textContent, "The folder picker did not open: no window");
+    assert.equal(page.$("saveFoldersStatus").className, "save-status error");
+    page.$("saveFolderPath").value = " C:/Clients/ ";
+    await page.click("saveFolderPathBtn");
+    assert.deepEqual(page.callsTo("setSaveFolders"), [["C:/Clients/"]]);
+    assert.deepEqual(rows(page), ["C:\\Clients"], "shown as the add-on kept it");
+    assert.equal(page.$("saveFolderPath").value, "");
+  });
+
+  it("Enter in the path field adds it; an empty field does nothing", async () => {
+    const page = await openPage({ setSaveFolders: { success: true, saveFolders: "/srv/clients" } });
+    await page.fire(page.$("saveFolderPath"), "keydown", { key: "Enter" });
+    assert.deepEqual(page.callsTo("setSaveFolders"), []);
+    page.$("saveFolderPath").value = "/srv/clients";
+    await page.fire(page.$("saveFolderPath"), "keydown", { key: "a" });
+    assert.deepEqual(page.callsTo("setSaveFolders"), []);
+    await page.fire(page.$("saveFolderPath"), "keydown", { key: "Enter" });
+    assert.deepEqual(page.callsTo("setSaveFolders"), [["/srv/clients"]]);
+    assert.deepEqual(rows(page), ["/srv/clients"]);
+  });
+
+  it("a refused folder stays in the field with the reason, and the list is unchanged", async () => {
+    const page = await openPage({
+      getSaveFolders: { saveFolders: "C:\\Clients" },
+      setSaveFolders: { error: "C:\\: a whole drive is too wide, name a folder" },
+    });
+    page.$("saveFolderPath").value = "C:\\";
+    await page.click("saveFolderPathBtn");
+    assert.equal(page.$("saveFolderPath").value, "C:\\");
+    assert.deepEqual(rows(page), ["C:\\Clients"]);
+    assert.match(page.$("saveFoldersStatus").textContent, /a whole drive is too wide/);
+    assert.equal(page.$("saveFoldersStatus").className, "save-status error");
+    assert.deepEqual(controls(page), [false, false, false]);
+  });
+
+  it("Remove stores the list without that folder", async () => {
+    const page = await openPage({
+      getSaveFolders: { saveFolders: "C:\\Clients\nD:\\Projects" },
+      setSaveFolders: { success: true, saveFolders: "D:\\Projects" },
+    });
+    await page.fire(removeButton(page, 0), "click");
+    assert.deepEqual(page.callsTo("setSaveFolders"), [["D:\\Projects"]]);
+    assert.deepEqual(rows(page), ["D:\\Projects"]);
+    assert.equal(page.$("saveFoldersStatus").textContent, "\u2713 Removed: C:\\Clients");
+  });
+
+  it("removing the last folder shows the empty note again", async () => {
+    const page = await openPage({ getSaveFolders: { saveFolders: "C:\\Clients" } });
+    await page.fire(removeButton(page, 0), "click");
     assert.deepEqual(page.callsTo("setSaveFolders"), [[""]]);
-    assert.equal(page.$("saveFolders").value, "");
+    assert.equal(page.$("saveFoldersEmpty").hidden, false);
   });
 
-  it("a refused list stays in the field with the reason, and nothing is marked saved", async () => {
-    const page = await openPage({ setSaveFolders: { error: "C:\\: a whole drive is too wide, name a folder" } });
-    page.$("saveFolders").value = "C:\\";
-    await page.fire(page.$("saveFolders"), "change");
-    assert.equal(page.$("saveFolders").value, "C:\\");
-    const mark = markOf(page.$("saveFolders"));
-    assert.match(mark.textContent, /a whole drive is too wide/);
-    assert.doesNotMatch(mark.textContent, /Saved/);
+  it("is in French when Thunderbird is", async () => {
+    const page = await openPage({ getSaveFolders: { saveFolders: "C:\\Clients" } }, { messages: readMessages("fr") });
+    assert.equal(page.$("saveFoldersAddBtn").textContent, "Ajouter un dossier\u2026");
+    assert.equal(removeButton(page, 0).textContent, "Retirer");
+    await page.fire(removeButton(page, 0), "click");
+    assert.equal(page.$("saveFoldersStatus").textContent, "\u2713 Retir\u00e9\u00a0: C:\\Clients");
   });
 });
 
