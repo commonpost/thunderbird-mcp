@@ -6,6 +6,12 @@ this repository.
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-06
+
+- Options page: the folders where assistants may save files are now a list, with a button that opens the system's
+  folder picker and a **Remove** button on each folder. The folders you already listed are kept.
+- **Bridge 0.28.0, unchanged.** Updating is optional.
+
 ### Changed
 
 - Options page, **Saved files**: the folders where assistants may save are now a list. **Add a folder…** opens the
