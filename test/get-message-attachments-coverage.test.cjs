@@ -1037,9 +1037,55 @@ describe("getMessage listing inline images without the opt-in", () => {
     assert.equal(result.attachments[1].isInline, true);
   });
 
-  it("leaves the images of a message/rfc822 root alone, and those of an attached message", async () => {
-    const wrapped = { contentType: "message/rfc822", partName: "", parts: [related("1", glodaImage("1.2"))], allUserAttachments: [] };
-    assert.deepEqual(plain((await run({ mime: wrapped })).result.attachments), []);
+  it("lists a photo pasted in the text, under the message/rfc822 root Thunderbird gives, and saves it", async () => {
+    // As a phone sends it: multipart/related holding the two bodies and the image, disposed inline with a Content-ID
+    const photo = glodaImage("1.2", { type: "image/jpeg", name: "image1.jpeg", disposition: 'inline; filename="image1.jpeg"; size=114743', contentId: "mf_ABC/L0/001", size: PNG.length });
+    const mime = () => ({
+      contentType: "message/rfc822",
+      partName: "",
+      parts: [{
+        contentType: "multipart/related",
+        partName: "1",
+        parts: [
+          { contentType: "multipart/alternative", partName: "1.1", parts: [{ contentType: "text/plain", partName: "1.1.1" }, { contentType: "text/html", partName: "1.1.2" }] },
+          photo,
+        ],
+      }],
+      allUserAttachments: [],
+    });
+    const listed = await run({ mime: mime() });
+    assert.deepEqual(plain(listed.result.attachments), [
+      { name: "image1.jpeg", contentType: "image/jpeg", size: PNG.length, partName: "1.2", isInline: true, contentId: "mf_ABC/L0/001" },
+    ]);
+    assert.equal(listed.result.inlineImageContent, undefined, "the content of the image is still opt-in");
+    assert.equal(listed.env.rawOpens, 0, "listing does not read the raw message");
+    const saved = await run({ mime: mime(), saveAttachments: true, fetches: { [partUrl("1.2")]: { data: PNG } } });
+    assert.equal(saved.result.attachments[0].error, undefined);
+    assert.equal(savedBytes(saved.env, "image1.jpeg"), PNG);
+  });
+
+  it("lists an image disposed inline outside multipart/related, not one disposed as an attachment twice", async () => {
+    const entry = attachmentEntry("scan.png", 9, { contentType: "image/png", partName: "1.3" });
+    const mime = {
+      contentType: "message/rfc822",
+      partName: "",
+      parts: [{
+        contentType: "multipart/mixed",
+        partName: "1",
+        parts: [
+          { contentType: "text/plain", partName: "1.1" },
+          glodaImage("1.2", { disposition: 'inline; filename="pasted.png"' }),
+          glodaImage("1.3", { disposition: 'attachment; filename="scan.png"' }),
+        ],
+      }],
+      allUserAttachments: [entry],
+    };
+    const { result } = await run({ mime });
+    assert.deepEqual(Array.from(result.attachments, a => [a.name, a.isInline]), [["scan.png", false], ["pasted.png", true]]);
+    assert.equal("contentId" in result.attachments[1], false, "no content id is invented");
+  });
+
+  it("leaves the images of an attached message alone", async () => {
     const attachedMessage = {
       contentType: "multipart/related",
       partName: "",

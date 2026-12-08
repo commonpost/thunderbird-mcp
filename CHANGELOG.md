@@ -6,6 +6,13 @@ this repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- `getMessage` and `getMessages`: an image shown in the text of a message (a photo pasted by a phone, for example)
+  is listed in `attachments` with `isInline: true`, and saved by `saveAttachments`. It was listed only with
+  `includeInlineImages`, which also puts the image itself in front of the assistant; without it the list was empty
+  and the message read as having nothing attached. The content of the image stays opt-in.
+
 ## [0.28.1] - 2026-12-06
 
 - Options page: the folders where assistants may save files are now a list, with a button that opens the system's

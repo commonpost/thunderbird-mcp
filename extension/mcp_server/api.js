@@ -16934,18 +16934,20 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                         };
                         attachments.push(info);
                         attachmentSources.push(source);
-                        if (includeInlineImages) {
-                          knownAttachmentRecords.push({
-                            info,
-                            source,
-                            contentId: getGlodaInlineContentId(att),
-                            partName: att?.partName || "",
-                          });
-                        }
+                        knownAttachmentRecords.push({
+                          info,
+                          source,
+                          contentId: getGlodaInlineContentId(att),
+                          partName: att?.partName || "",
+                        });
                       }
                     }
 
-                    // Find inline CID images not included in allUserAttachments.
+                    // Find inline CID images not included in allUserAttachments. They are
+                    // always listed (isInline: true) and saved with saveAttachments: a phone
+                    // pastes photos in the text instead of attaching them, and a list without
+                    // them reads as "nothing attached". Only their content is opt-in
+                    // (includeInlineImages).
                     // Gloda's MimeMessage commonly strips content-id headers, so the
                     // primary signal is an image/* part inside multipart/related. An
                     // explicit inline disposition or surviving Content-ID also counts;
@@ -16953,43 +16955,30 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                     // through the message service because imap-message:// is not
                     // directly fetchable by NetUtil.
                     if (aMimeMsg) {
-                      // For the opt-in path this set only deduplicates the MIME-tree
-                      // walk. allUserAttachments is reconciled after collection so a
-                      // named inline image remains eligible for an image block.
-                      const existingPartNames = includeInlineImages
-                        ? new Set()
-                        : new Set(attachments.map(a => a.partName).filter(Boolean));
+                      // This set only deduplicates the MIME-tree walk. allUserAttachments
+                      // is reconciled after collection so a named inline image is listed
+                      // once and remains eligible for an image block.
+                      const existingPartNames = new Set();
                       function collectInlineImages(part, insideRelated, results) {
                         const ct = ((part.contentType || "").split(";")[0] || "").trim().toLowerCase();
                         // Skip nested messages -- their inline images are not ours. The
-                        // Gloda root is also message/rfc822 with an empty partName; walk
-                        // that wrapper for the opt-in path while preserving legacy output
-                        // when includeInlineImages is omitted.
-                        if (ct === "message/rfc822" && (part.partName || !includeInlineImages)) return;
+                        // Gloda root is also message/rfc822, with an empty partName: that
+                        // wrapper is walked.
+                        if (ct === "message/rfc822" && part.partName) return;
                         if (ct === "multipart/related") insideRelated = true;
-                        const dispositionHeader = includeInlineImages
-                          ? part.headers?.["content-disposition"]?.[0] || ""
-                          : "";
-                        const disposition = includeInlineImages
-                          ? (dispositionHeader.split(";")[0] || "").trim().toLowerCase()
-                          : "";
-                        const rawContentId = includeInlineImages ? getGlodaInlineContentId(part) : "";
-                        const contentId = includeInlineImages
-                          ? stripTrailing(stripLeading(String(rawContentId).trim(), "<"), ">").trim()
-                          : "";
-                        const isInline = includeInlineImages
-                          ? disposition !== "attachment" &&
-                            (insideRelated || disposition === "inline" || !!contentId)
-                          : insideRelated;
+                        const dispositionHeader = part.headers?.["content-disposition"]?.[0] || "";
+                        const disposition = (dispositionHeader.split(";")[0] || "").trim().toLowerCase();
+                        const rawContentId = getGlodaInlineContentId(part);
+                        const contentId = stripTrailing(stripLeading(String(rawContentId).trim(), "<"), ">").trim();
+                        const isInline = disposition !== "attachment" &&
+                          (insideRelated || disposition === "inline" || !!contentId);
                         if (isInline && ct.startsWith("image/") && part.partName) {
                           // Deduplicate by partName (stable ID), not filename (can collide)
                           if (existingPartNames.has(part.partName)) return;
                           existingPartNames.add(part.partName);
                           // Extract filename from headers (contentType field lacks params)
                           const ctHeader = part.headers?.["content-type"]?.[0] || "";
-                          const nameMatch = includeInlineImages
-                            ? `${dispositionHeader};${ctHeader}`.match(/(?:filename|name)\s*=\s*"?([^";]+)"?/i)
-                            : ctHeader.match(/name\s*=\s*"?([^";]+)"?/i);
+                          const nameMatch = `${dispositionHeader};${ctHeader}`.match(/(?:filename|name)\s*=\s*"?([^";]+)"?/i);
                           const name = nameMatch ? nameMatch[1] : `inline_${part.partName}`;
                           results.push({
                             part,
@@ -17007,14 +16996,7 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                       collectInlineImages(aMimeMsg, false, inlineImages);
                       if (inlineImages.length > 0) {
                         const msgUri = msgHdr.folder.getUriForMsg(msgHdr);
-                        const correlations = includeInlineImages
-                          ? correlateInlineImageRecords(knownAttachmentRecords, inlineImages)
-                          : {
-                              inlineImageEntries: inlineImages.map(inlineImage => ({
-                                inlineImage,
-                                matchedKnownAttachment: false,
-                              })),
-                            };
+                        const correlations = correlateInlineImageRecords(knownAttachmentRecords, inlineImages);
                         for (const correlation of correlations.inlineImageEntries) {
                           const { part, name, ct, contentId } = correlation.inlineImage;
                           // Resolve to a fetchable URL via the message service
@@ -17033,7 +17015,7 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                             : null;
                           let info;
                           let fallbackUrl = "";
-                          if (includeInlineImages && correlation.matchedKnownAttachment) {
+                          if (correlation.matchedKnownAttachment) {
                             const knownRecord = correlation.metadataRecord;
                             info = knownRecord.info;
                             info.name = info.name || name;
@@ -17043,7 +17025,9 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                             }
                             info.partName = part.partName;
                             info.isInline = true;
-                            info.contentId = contentId || knownRecord.contentId || null;
+                            const knownContentId = contentId || knownRecord.contentId;
+                            if (includeInlineImages) info.contentId = knownContentId || null;
+                            else if (knownContentId) info.contentId = knownContentId;
                             fallbackUrl = knownRecord.source?.url || "";
                           } else {
                             info = {
@@ -17054,6 +17038,7 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                               isInline: true,
                             };
                             if (includeInlineImages) info.contentId = contentId || null;
+                            else if (contentId) info.contentId = contentId;
                             attachments.push(info);
                             if (partUrl) {
                               attachmentSources.push({ info, url: partUrl, size: info.size });
