@@ -263,6 +263,28 @@
         ]
       },
       {
+        "name": "getConfirmBulkMessageChanges",
+        "type": "function",
+        "async": true,
+        "description": "Get the Confirm bulk moves and deletions preference: a number of messages, 0 (the default) for off.",
+        "parameters": []
+      },
+      {
+        "name": "setConfirmBulkMessageChanges",
+        "type": "function",
+        "async": true,
+        "description": "Set from how many messages deleteMessages, and updateMessage with trash or moveTo, wait for the user's confirmation in a Thunderbird dialog. 0 turns it off (the default).",
+        "parameters": [
+          {
+            "name": "confirmBulkMessageChanges",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Number of messages from which the user is asked; 0 = never."
+          }
+        ]
+      },
+      {
         "name": "getAllowEncryptedContent",
         "type": "function",
         "async": true,

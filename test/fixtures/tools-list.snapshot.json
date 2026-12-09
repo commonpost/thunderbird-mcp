@@ -2213,7 +2213,7 @@
     {
       "name": "listFilters",
       "title": "List Filters",
-      "description": "List the mail filters (rules) of one account or all: per account { accountId, accountName, filterCount, filters }, each with index (the filterIndex of other tools), name, enabled, typeNames (when it runs), terms and actions. To change them: createFilter, updateFilter, deleteFilter; to run them: applyFilters.\nconfirmation: true instead reads, changing nothing, filter changes awaiting or settled by the user's confirmation in Thunderbird: pending, accepted (written), refused, expired (10 min) or failed (nothing written); the pending request, recent ones and limits (one pending, five dialogs per hour), or one with confirmationId. MCP clients cannot answer them.",
+      "description": "List the mail filters (rules) of one account or all: per account { accountId, accountName, filterCount, filters }, each with index (the filterIndex of other tools), name, enabled, typeNames (when it runs), terms and actions. To change them: createFilter, updateFilter, deleteFilter; to run them: applyFilters.\nconfirmation: true instead reads, changing nothing, changes awaiting or settled by the user's confirmation in Thunderbird: pending, accepted (written), refused, expired (10 min) or failed (nothing written); the pending request, recent ones and limits (one pending, five dialogs per hour), or one with confirmationId. MCP clients cannot answer them.",
       "inputSchema": {
         "type": "object",
         "properties": {
