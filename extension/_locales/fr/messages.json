@@ -727,6 +727,26 @@
     "message": "de votre dossier de profil (sans contenu de message).",
     "description": "Technical details, part 2, after the file name."
   },
+  "bulkConfirmHeading": {
+    "message": "Déplacements et suppressions en masse",
+    "description": "Heading of the setting that asks the user before many messages are moved or deleted."
+  },
+  "bulkConfirmIntro": {
+    "message": "Un assistant qui a mal lu une recherche peut déplacer ou supprimer des centaines de messages en une seule demande. À partir du nombre de messages indiqué ici, Thunderbird vous demande d'abord.",
+    "description": "Introduction of the setting."
+  },
+  "bulkConfirmTitle": {
+    "message": "Me demander à partir de ce nombre de messages",
+    "description": "Label of the number field."
+  },
+  "bulkConfirmDefault": {
+    "message": "(0 = jamais, choix par défaut)",
+    "description": "After the label."
+  },
+  "bulkConfirmHelp": {
+    "message": "S'applique à deleteMessages, et à updateMessage quand il déplace des messages ou les met à la corbeille. La fenêtre indique combien de messages, de quel dossier, où ils vont et leurs expéditeurs; seuls ces messages sont modifiés, et seulement si vous confirmez.",
+    "description": "Help of the setting; deleteMessages and updateMessage are tool names, not translated."
+  },
   "encryptedHeading": {
     "message": "Messages chiffrés (Encrypted messages)",
     "description": "Heading of the encrypted messages section. The English name stays in parentheses: the add-on's messages to the assistant name the section in English."

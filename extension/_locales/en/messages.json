@@ -727,6 +727,26 @@
     "message": "in your profile folder (no message content).",
     "description": "Technical details, part 2, after the file name."
   },
+  "bulkConfirmHeading": {
+    "message": "Bulk moves and deletions",
+    "description": "Heading of the setting that asks the user before many messages are moved or deleted."
+  },
+  "bulkConfirmIntro": {
+    "message": "An assistant that misread a search can move or delete hundreds of messages in one request. From the number of messages you set here, Thunderbird asks you first.",
+    "description": "Introduction of the setting."
+  },
+  "bulkConfirmTitle": {
+    "message": "Ask me from this many messages",
+    "description": "Label of the number field."
+  },
+  "bulkConfirmDefault": {
+    "message": "(0 = never, the default)",
+    "description": "After the label."
+  },
+  "bulkConfirmHelp": {
+    "message": "Applies to deleteMessages, and to updateMessage when it moves messages or puts them in Trash. The dialog shows how many messages, from which folder, where they go and their senders; only those messages are changed, and only if you confirm.",
+    "description": "Help of the setting; deleteMessages and updateMessage are tool names, not translated."
+  },
   "encryptedHeading": {
     "message": "Encrypted messages",
     "description": "Heading of the encrypted messages section."

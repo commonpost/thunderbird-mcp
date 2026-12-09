@@ -6,6 +6,15 @@ this repository.
 
 ## [Unreleased]
 
+### Added
+
+- Options page, Send Safety: **Bulk moves and deletions**, a number of messages (0, off, by default). From that
+  number on, `deleteMessages`, and `updateMessage` with `trash` or `moveTo`, return `pending_user_confirmation` and
+  Thunderbird asks the user in the dialog of the filter confirmation: count, account, folder, destination (a folder,
+  Trash or deleted for good), dates and senders. Accepted, exactly the messages found at request time are changed;
+  mail that arrived meanwhile is not, and messages that are gone are reported in `notFound`. Same limits and journal
+  as the filter confirmation; followed with `listFilters` (`confirmation: true`). Proposed in #261.
+
 ### Fixed
 
 - `getMessage` and `getMessages`: an image shown in the text of a message (a photo pasted by a phone, for example)

@@ -265,6 +265,8 @@ const DEFAULT_RESULTS = {
   setBlockCalendarSkipReview: { success: true },
   getBlockFilterForwardReply: { blockFilterForwardReply: true },
   setBlockFilterForwardReply: { success: true },
+  getConfirmBulkMessageChanges: { confirmBulkMessageChanges: 0 },
+  setConfirmBulkMessageChanges: (n) => ({ success: true, confirmBulkMessageChanges: n }),
   getAllowEncryptedContent: { allowEncryptedContent: false },
   setAllowEncryptedContent: { success: true },
   getListenAll: { listenAll: false },
@@ -487,7 +489,8 @@ describe("options page: markup and script stay in sync", () => {
     const page = await openPage();
     for (const name of [
       "getServerInfo", "getCurrentAuthToken", "getStableAuthToken", "getAccountAccessConfig", "getToolAccessConfig",
-      "getBlockSkipReview", "getBlockCalendarSkipReview", "getBlockFilterForwardReply", "getAllowEncryptedContent",
+      "getBlockSkipReview", "getBlockCalendarSkipReview", "getBlockFilterForwardReply", "getConfirmBulkMessageChanges",
+      "getAllowEncryptedContent",
       "getListenAll", "getBridgeStatus", "getProblemReports", "getReportDelivery", "getSaveFolders",
     ]) {
       assert.equal(page.callsTo(name).length, 1, name);
@@ -1689,6 +1692,61 @@ describe("options page: filter rules that send mail", () => {
     assert.equal(page.callsTo("getBlockFilterForwardReply").length, 2);
     const mark = markOf(confirm(page));
     assert.equal(mark.textContent, "Error: prefs locked");
+    assert.equal(mark.className, "saved-mark error");
+  });
+});
+
+describe("options page: bulk moves and deletions", () => {
+  const field = (page) => page.$("confirmBulkMessageChanges");
+
+  it("is a number field, disabled until the setting is loaded", async () => {
+    const page = await openPage({ getConfirmBulkMessageChanges: () => new Promise(() => {}) });
+    assert.equal(field(page).type, "number");
+    assert.equal(field(page).disabled, true);
+  });
+
+  for (const [label, answer, expected] of [
+    ["off (the default)", { confirmBulkMessageChanges: 0 }, "0"],
+    ["a threshold", { confirmBulkMessageChanges: 25 }, "25"],
+    ["a missing value", {}, "0"],
+  ]) {
+    it(`shows ${label}`, async () => {
+      const page = await openPage({ getConfirmBulkMessageChanges: answer });
+      assert.equal(field(page).value, expected);
+      assert.equal(field(page).disabled, false);
+      assert.equal(page.$("saveBulkConfirmStatus").textContent, "");
+    });
+  }
+
+  it("keeps the field disabled and shows the error when the setting cannot be read", async () => {
+    const page = await openPage({ getConfirmBulkMessageChanges: () => { throw new Error("pref unreadable"); } });
+    assert.equal(field(page).disabled, true);
+    assert.equal(page.$("saveBulkConfirmStatus").textContent, "Error loading setting: pref unreadable");
+    assert.equal(page.$("saveBulkConfirmStatus").className, "save-status error");
+  });
+
+  it("saves the number as soon as it changes; an empty field is 0", async () => {
+    const page = await openPage();
+    field(page).value = "50";
+    await page.fire(field(page), "change");
+    field(page).value = " ";
+    await page.fire(field(page), "change");
+    assert.deepEqual(page.callsTo("setConfirmBulkMessageChanges"), [[50], [0]]);
+    assert.equal(markOf(field(page)).textContent, "✓ Saved.");
+  });
+
+  it("shows the error returned by the host, and reloads the setting", async () => {
+    const page = await openPage({
+      getConfirmBulkMessageChanges: { confirmBulkMessageChanges: 10 },
+      setConfirmBulkMessageChanges: { error: "confirmBulkMessageChanges must be a whole number from 0 to 100000" },
+    });
+    field(page).value = "2.5";
+    await page.fire(field(page), "change");
+    assert.deepEqual(page.callsTo("setConfirmBulkMessageChanges"), [[2.5]]);
+    assert.equal(page.callsTo("getConfirmBulkMessageChanges").length, 2);
+    assert.equal(field(page).value, "10", "the stored value is shown again");
+    const mark = markOf(field(page));
+    assert.equal(mark.textContent, "Error: confirmBulkMessageChanges must be a whole number from 0 to 100000");
     assert.equal(mark.className, "saved-mark error");
   });
 });

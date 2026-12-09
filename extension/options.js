@@ -807,8 +807,41 @@ allowEncryptedContentCheckbox.addEventListener("change", () => queueEncryptedSav
   }
 }));
 
+// --- Bulk moves and deletions ---
+// One number preference (confirmBulkMessageChanges): from that many messages, deleteMessages and the moves of
+// updateMessage wait for the user's confirmation in Thunderbird; 0 = never (the default).
+const confirmBulkInput = document.getElementById("confirmBulkMessageChanges");
+const saveBulkConfirmStatus = document.getElementById("saveBulkConfirmStatus");
+
+async function loadBulkConfirmPref() {
+  try {
+    const { confirmBulkMessageChanges } = await browser.commonpostMcp.getConfirmBulkMessageChanges();
+    confirmBulkInput.value = String(Number.isInteger(confirmBulkMessageChanges) ? confirmBulkMessageChanges : 0);
+    confirmBulkInput.disabled = false;
+    saveBulkConfirmStatus.textContent = "";
+  } catch (e) {
+    saveBulkConfirmStatus.textContent = t("errorLoadingSetting", [e.message], `Error loading setting: ${e.message}`);
+    saveBulkConfirmStatus.className = "save-status error";
+  }
+}
+
+const queueBulkConfirmSave = serialQueue();
+
+confirmBulkInput.addEventListener("change", () => queueBulkConfirmSave(async () => {
+  try {
+    const value = Number(String(confirmBulkInput.value).trim() || "0");
+    const result = await browser.commonpostMcp.setConfirmBulkMessageChanges(value);
+    if (result.error) throw new Error(result.error);
+    markSaved(confirmBulkInput);
+  } catch (e) {
+    await loadBulkConfirmPref();
+    markControl(confirmBulkInput, errorText(e), true);
+  }
+}));
+
 loadServerInfo().catch(e => console.error("commonpost-mcp options:", "loadServerInfo failed:", e));
 loadFilterSendRulePolicy().catch(e => console.error("commonpost-mcp options:", "loadFilterSendRulePolicy failed:", e));
+loadBulkConfirmPref().catch(e => console.error("commonpost-mcp options:", "loadBulkConfirmPref failed:", e));
 loadEncryptedContentPref().catch(e => console.error("commonpost-mcp options:", "loadEncryptedContentPref failed:", e));
 loadAuthenticationConfig().catch(e => console.error("commonpost-mcp options:", "loadAuthenticationConfig failed:", e));
 loadAccountAccess().catch(e => console.error("commonpost-mcp options:", "loadAccountAccess failed:", e));
