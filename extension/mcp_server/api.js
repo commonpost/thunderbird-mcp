@@ -5602,6 +5602,169 @@ function fingerprintFilterList(filterList) {
 }
 // END FILTER CONFIRMATION HELPERS
 
+// BEGIN BULK MESSAGE CONFIRMATION HELPERS
+// ── Human confirmation of bulk moves and deletions (issue #261) ──
+//
+// The preference extensions.commonpost-mcp.confirmBulkMessageChanges is a
+// number of messages; 0 (the default) turns the confirmation off. At or above
+// it, deleteMessages, and updateMessage with trash or moveTo, act on nothing:
+// they resolve the ids to headers, return {status: "pending_user_confirmation"}
+// and Thunderbird asks the user in the dialog of the filter confirmation, with
+// its limits (one pending at a time across filters and messages, five dialogs
+// per hour, ten minutes to answer, a line in the confirmations journal).
+// Accepted, the change acts on the headers resolved at request time only: a
+// message that arrived in between is not included, one that disappeared is
+// reported in notFound. A value that is not a number of messages, or cannot
+// be read, asks for every move and deletion (fail closed).
+
+const PREF_CONFIRM_BULK_MESSAGE_CHANGES = "extensions.commonpost-mcp.confirmBulkMessageChanges";
+const BULK_CONFIRM_MAX_SENDERS = 10;
+const BULK_CONFIRM_MAX_THRESHOLD = 100000; // the options page accepts 0-100000
+
+// `prefs` as for resolveFilterSendRulePolicy. Returns { threshold, source, note? }:
+// threshold 0 = off.
+function resolveBulkMessageThreshold(prefs) {
+  const askAll = (source, note) => ({ threshold: 1, source, note });
+  let type;
+  try {
+    type = prefs.type(PREF_CONFIRM_BULK_MESSAGE_CHANGES);
+  } catch (e) {
+    return askAll("error", `${PREF_CONFIRM_BULK_MESSAGE_CHANGES} unreadable (${describeError(e)})`);
+  }
+  if (type === "none") return { threshold: 0, source: "default" };
+  if (type !== "int") return askAll("invalid", `${PREF_CONFIRM_BULK_MESSAGE_CHANGES} is not a number`);
+  let value;
+  try {
+    value = prefs.int(PREF_CONFIRM_BULK_MESSAGE_CHANGES);
+  } catch (e) {
+    return askAll("error", `${PREF_CONFIRM_BULK_MESSAGE_CHANGES} unreadable (${describeError(e)})`);
+  }
+  if (!Number.isInteger(value) || value < 0) return askAll("invalid", `${PREF_CONFIRM_BULK_MESSAGE_CHANGES} is negative`);
+  return { threshold: value, source: "pref" };
+}
+
+function needsBulkConfirmation(threshold, count) {
+  return Number.isInteger(threshold) && threshold > 0 && count >= threshold;
+}
+
+// The address of an author header ("Name <a@example.com>" -> "a@example.com"),
+// lower case; the header itself when it holds no angle brackets.
+function bulkSenderAddress(author) {
+  const s = author === null || author === undefined ? "" : String(author).trim();
+  const open = s.endsWith(">") ? s.lastIndexOf("<") : -1;
+  const inner = open >= 0 ? s.slice(open + 1, -1) : null;
+  const address = (inner !== null && !inner.includes(">") ? inner : s).trim().toLowerCase();
+  return address || "(no sender)";
+}
+
+// [{ sender, count }], most messages first, then by address.
+function countBulkSenders(authors) {
+  const counts = new Map();
+  for (const author of authors || []) {
+    const sender = bulkSenderAddress(author);
+    counts.set(sender, (counts.get(sender) || 0) + 1);
+  }
+  return [...counts].map(([sender, count]) => ({ sender, count }))
+    .sort((a, b) => b.count - a.count || (a.sender < b.sender ? -1 : a.sender > b.sender ? 1 : 0));
+}
+
+function describeBulkChanges(changes) {
+  const out = [];
+  if (!changes) return out;
+  if (changes.read === true) out.push("mark as read");
+  if (changes.read === false) out.push("mark as unread");
+  if (changes.flagged === true) out.push("flag");
+  if (changes.flagged === false) out.push("unflag");
+  const tags = (list) => list.map((t) => quoteFilterText(t, 40)).join(", ");
+  if (Array.isArray(changes.tagsToAdd) && changes.tagsToAdd.length) out.push(`add tags ${tags(changes.tagsToAdd)}`);
+  if (Array.isArray(changes.tagsToRemove) && changes.tagsToRemove.length) out.push(`remove tags ${tags(changes.tagsToRemove)}`);
+  return out;
+}
+
+// d = {
+//   operation: "deleteMessages" | "updateMessage", account: { key, name, email },
+//   folder: { name, uri }, destination: { kind: "trash" | "folder" | "permanent", name?, uri? },
+//   count, senders: [{ sender, count }] (countBulkSenders), oldest, newest (ms or null),
+//   changes (updateMessage: read, flagged, tagsToAdd, tagsToRemove), notFoundCount,
+//   expiresAt (ms), formatTime(ms) -> string
+// }
+// Returns { title, text, acceptLabel, refuseLabel }. Throws when it cannot be
+// shown in full (the caller refuses the request).
+function buildBulkMessageConfirmationDialog(d) {
+  const L = [];
+  const acc = d.account || {};
+  const dest = d.destination || {};
+  const n = d.count;
+  const messages = `${n} message${n === 1 ? "" : "s"}`;
+  const intro = "An MCP client (an AI assistant) asks Thunderbird to";
+  const folderLine = (f) => `${quoteFilterText(f && f.name, 60)} (${displayFilterText(f && f.uri, 160)})`;
+  let title;
+  let acceptLabel;
+  if (dest.kind === "permanent") {
+    title = `${FILTER_CONFIRM_TITLE_PREFIX} DELETE ${messages} for good?`;
+    acceptLabel = `Delete ${messages}`;
+    L.push(`${intro} DELETE ${messages} FOR GOOD:`);
+  } else if (dest.kind === "trash") {
+    title = `${FILTER_CONFIRM_TITLE_PREFIX} move ${messages} to Trash?`;
+    acceptLabel = `Move ${messages} to Trash`;
+    L.push(`${intro} move ${messages} to Trash:`);
+  } else if (dest.kind === "folder") {
+    title = `${FILTER_CONFIRM_TITLE_PREFIX} move ${messages} to another folder?`;
+    acceptLabel = `Move ${messages}`;
+    L.push(`${intro} move ${messages} to another folder:`);
+  } else {
+    throw new Error(`unknown destination ${dest.kind}`);
+  }
+  L.push("", `Account: ${quoteFilterText(acc.name, 60)}${acc.email ? ` <${displayFilterText(acc.email, 80)}>` : ""} `
+    + `(${displayFilterText(acc.key, 40)})`);
+  L.push(`From folder: ${folderLine(d.folder)}`);
+  if (dest.kind === "permanent") {
+    L.push("To: nowhere -- they do not go to Trash and cannot be recovered");
+  } else {
+    L.push(`To: ${folderLine(dest)}`);
+  }
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  if (typeof d.oldest === "number" && typeof d.newest === "number") {
+    L.push(`Dated: ${day(d.oldest) === day(d.newest) ? day(d.oldest) : `${day(d.oldest)} to ${day(d.newest)}`}`);
+  }
+  const changes = describeBulkChanges(d.changes);
+  if (changes.length) L.push(`Also: ${changes.join("; ")}`);
+  const senders = Array.isArray(d.senders) ? d.senders : [];
+  L.push("", `Senders (${senders.length}):`);
+  for (const s of senders.slice(0, BULK_CONFIRM_MAX_SENDERS)) L.push(`  ${s.count} from ${displayFilterText(s.sender, 80)}`);
+  if (senders.length > BULK_CONFIRM_MAX_SENDERS) {
+    const rest = senders.slice(BULK_CONFIRM_MAX_SENDERS);
+    const restCount = rest.reduce((sum, s) => sum + s.count, 0);
+    L.push(`  … and ${restCount} from ${rest.length} other sender${rest.length === 1 ? "" : "s"}`);
+  }
+  if (d.notFoundCount > 0) {
+    L.push("", `${d.notFoundCount} of the requested messages ${d.notFoundCount === 1 ? "is" : "are"} not in this folder and ${d.notFoundCount === 1 ? "is" : "are"} left out.`);
+  }
+  const when = typeof d.formatTime === "function" ? d.formatTime(d.expiresAt) : new Date(d.expiresAt).toISOString();
+  L.push("", `Nothing has been ${dest.kind === "permanent" ? "deleted" : "moved"} yet. Only these ${messages}, as found now, `
+    + "are concerned: mail arriving later is not. Refuse unless you asked for exactly this.",
+  `This request expires at ${when}; closing this window refuses it.`);
+  const text = L.join("\n");
+  if (text.length > FILTER_CONFIRM_MAX_TEXT) {
+    throw new Error(`the change is too long to review in a dialog (${text.length} characters)`);
+  }
+  return { title, text, acceptLabel, refuseLabel: "Refuse" };
+}
+
+// Short, public description (listFilters with confirmation: true, journal):
+// counts, folders and destination; no sender, subject or message id.
+function summarizeBulkMessageConfirmation({ operation, folder = null, destination = null, count, notFoundCount = 0 } = {}) {
+  return {
+    operation,
+    messageCount: count,
+    ...(folder ? { folder: displayFilterText(folder.uri, 200) } : {}),
+    ...(destination ? { destination: destination.kind === "permanent" ? "deleted for good"
+      : `${destination.kind === "trash" ? "Trash " : ""}${displayFilterText(destination.uri, 200)}` } : {}),
+    ...(notFoundCount > 0 ? { notFoundCount } : {}),
+  };
+}
+// END BULK MESSAGE CONFIRMATION HELPERS
+
 // ── Filter confirmation runtime (preferences, store, journal; uses XPCOM) ──
 const FILTER_PREFS = {
   type(name) {
@@ -5680,7 +5843,7 @@ function logSettledFilterConfirmation(entry) {
 
 function pickFilterResultForLog(result) {
   const out = {};
-  for (const key of ["success", "name", "index", "filterCount", "deleted", "remainingCount", "fromIndex", "toIndex",
+  for (const key of ["success", "name", "index", "filterCount", "deleted", "updated", "remainingCount", "fromIndex", "toIndex",
     "folder", "changes", "enabledFilters"]) {
     if (result[key] !== undefined) out[key] = result[key];
   }
@@ -8733,7 +8896,7 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
         name: "listFilters",
         group: "filters", crud: "read",
         title: "List Filters",
-        description: "List the mail filters (rules) of one account or all: per account { accountId, accountName, filterCount, filters }, each with index (the filterIndex of other tools), name, enabled, typeNames (when it runs), terms and actions. To change them: createFilter, updateFilter, deleteFilter; to run them: applyFilters.\nconfirmation: true instead reads, changing nothing, filter changes awaiting or settled by the user's confirmation in Thunderbird: pending, accepted (written), refused, expired (10 min) or failed (nothing written); the pending request, recent ones and limits (one pending, five dialogs per hour), or one with confirmationId. MCP clients cannot answer them.",
+        description: "List the mail filters (rules) of one account or all: per account { accountId, accountName, filterCount, filters }, each with index (the filterIndex of other tools), name, enabled, typeNames (when it runs), terms and actions. To change them: createFilter, updateFilter, deleteFilter; to run them: applyFilters.\nconfirmation: true instead reads, changing nothing, changes awaiting or settled by the user's confirmation in Thunderbird: pending, accepted (written), refused, expired (10 min) or failed (nothing written); the pending request, recent ones and limits (one pending, five dialogs per hour), or one with confirmationId. MCP clients cannot answer them.",
         inputSchema: {
           type: "object",
           properties: {
@@ -18554,7 +18717,11 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
               }
             }
 
-            function deleteMessages(messageIds, folderPath) {
+            // gate (optional; the bulk confirmation, see BULK MESSAGE CONFIRMATION HELPERS):
+            // called with { folder, found, notFound, destination } once everything has been
+            // checked and nothing changed yet. It returns null (go on), { hold } (return
+            // hold, nothing done) or { found, notFound } (act on these headers only).
+            function deleteMessages(messageIds, folderPath, gate) {
               try {
                 // MCP clients may send arrays as JSON strings
                 if (typeof messageIds === "string") {
@@ -18572,8 +18739,8 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                 const { folder, db } = opened;
 
                 // Find all requested message headers
-                const found = [];
-                const notFound = [];
+                let found = [];
+                let notFound = [];
                 for (const msgId of messageIds) {
                   if (typeof msgId !== "string" || !msgId) {
                     notFound.push(msgId);
@@ -18608,7 +18775,18 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                 let done = null;
                 const doneListener = () => (allMail ? (done = changeDone()).listener : null);
 
+                // The gate, once everything is checked: true when it holds the call
+                let held = null;
+                const gateHolds = (destination) => {
+                  const gated = gate ? gate({ folder, found, notFound, destination }) : null;
+                  if (gated && gated.found) ({ found, notFound } = gated);
+                  held = gated && gated.hold ? gated.hold : null;
+                  return held !== null;
+                };
+
                 let arrivalWarning = null;
+                // Where the messages go is decided and checked before anything is done
+                let deletionMovesToTrash = false;
                 if (isDrafts) {
                   trashFolder = findTrashFolder(folder);
 
@@ -18616,16 +18794,12 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                     const check = arrivalResendCheck(trashFolder, "Moving messages into", { unread: someUnread(found) });
                     if (check?.error) return { error: check.error };
                     arrivalWarning = check?.warning || null;
-                    MailServices.copy.copyMessages(folder, found, trashFolder, true, doneListener(), null, false);
-                  } else {
-                    // No trash found, fall back to regular delete
-                    folder.deleteMessages(found, null, false, true, doneListener(), false);
                   }
                 } else {
                   // Thunderbird permanently deletes from Trash (including its
                   // descendants) and for non-move IMAP delete models.
                   const server = folder.server;
-                  const deletionMovesToTrash = !isTrashOrDescendant(folder) &&
+                  deletionMovesToTrash = !isTrashOrDescendant(folder) &&
                     (server?.type !== "imap" ||
                       server.QueryInterface(Ci.nsIImapIncomingServer).deleteModel ===
                         Ci.nsMsgImapDeleteModels.MoveToTrash);
@@ -18638,7 +18812,14 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                     if (check?.error) return { error: check.error };
                     arrivalWarning = check?.warning || null;
                   }
+                }
+
+                const toTrash = !!trashFolder && (isDrafts || deletionMovesToTrash);
+                if (gateHolds(toTrash ? { kind: "trash", folder: trashFolder } : { kind: "permanent" })) return held;
+                if (!isDrafts || !trashFolder) {
                   folder.deleteMessages(found, null, false, true, doneListener(), false);
+                } else {
+                  MailServices.copy.copyMessages(folder, found, trashFolder, true, doneListener(), null, false);
                 }
 
                 const result = { success: true, deleted: found.length };
@@ -18655,7 +18836,9 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
               }
             }
 
-            function updateMessage(messageId, messageIds, folderPath, read, flagged, addTags, removeTags, moveTo, trash) {
+            // gate: as for deleteMessages, called only when the messages are moved (trash or moveTo),
+            // with destination { kind: "trash" | "folder", folder } and changes (read, flagged, tags).
+            function updateMessage(messageId, messageIds, folderPath, read, flagged, addTags, removeTags, moveTo, trash, gate) {
               try {
                 // Normalize to an array of IDs
                 if (typeof messageIds === "string") {
@@ -18706,8 +18889,8 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                 if (opened.error) return { error: opened.error };
                 const { folder, db } = opened;
 
-                const foundHdrs = [];
-                const notFound = [];
+                let foundHdrs = [];
+                let notFound = [];
                 for (const msgId of messageIds) {
                   if (typeof msgId !== "string" || !msgId) {
                     notFound.push(msgId);
@@ -18770,6 +18953,16 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                   if (check?.error) return { error: check.error };
                   arrivalWarning = check?.warning || null;
                   targetFolder = moveResult.folder;
+                }
+
+                if (gate && targetFolder) {
+                  const gated = gate({
+                    folder, found: foundHdrs, notFound,
+                    destination: { kind: trash === true ? "trash" : "folder", folder: targetFolder },
+                    changes: { read, flagged, tagsToAdd: tagKeys.tagsToAdd, tagsToRemove: tagKeys.tagsToRemove },
+                  });
+                  if (gated && gated.hold) return gated.hold;
+                  if (gated && gated.found) ({ found: foundHdrs, notFound } = gated);
                 }
 
                 const actions = [];
@@ -20457,12 +20650,17 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                 return;
               }
               let result;
+              const bulk = entry.private && entry.private.bulk === true;
               try {
-                result = commitConfirmedFilterOperation(entry);
+                result = bulk ? commitConfirmedBulkMessageChange(entry) : commitConfirmedFilterOperation(entry);
               } catch (e) {
-                const reason = `accepted by the user but NOT written: ${describeError(e)}`;
+                const reason = `accepted by the user but NOT ${bulk ? "done" : "written"}: ${describeError(e)}`;
                 store.settle(entry.id, "failed", { reason });
-                showFilterConfirmationFailure(reason);
+                showFilterConfirmationFailure(reason, bulk);
+                return;
+              }
+              if (bulk) {
+                store.settle(entry.id, "accepted", { reason: "accepted by the user; done on the messages shown", result });
                 return;
               }
               store.settle(entry.id, "accepted", { reason: "accepted by the user; written after checking again", result });
@@ -20501,13 +20699,14 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
             }
 
             // The user accepted but nothing was written: say so (non-modal).
-            function showFilterConfirmationFailure(reason) {
+            function showFilterConfirmationFailure(reason, bulk = false) {
               try {
                 const { PromptUtils } = ChromeUtils.importESModule("resource://gre/modules/PromptUtils.sys.mjs");
                 const bag = PromptUtils.objectToPropBag({
                   promptType: "alert",
-                  title: `${FILTER_CONFIRM_TITLE_PREFIX} nothing was written`,
-                  text: `The filter change you accepted was NOT written:\n\n${displayFilterText(reason, 600)}\n\n`
+                  title: `${FILTER_CONFIRM_TITLE_PREFIX} nothing was ${bulk ? "moved or deleted" : "written"}`,
+                  text: `${bulk ? "The messages you accepted to move or delete were NOT changed"
+                    : "The filter change you accepted was NOT written"}:\n\n${displayFilterText(reason, 600)}\n\n`
                     + "Ask for it again if you still want it.",
                 });
                 Services.ww.openWindow(Services.wm.getMostRecentWindow("mail:3pane"),
@@ -20538,6 +20737,169 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
               } catch (e) {
                 return { error: e.toString() };
               }
+            }
+
+            // ── Bulk moves and deletions confirmed by the user (BULK MESSAGE
+            // CONFIRMATION HELPERS): the same store, dialog, limits and
+            // journal as the filter confirmation. ──
+
+            // The gate deleteMessages and updateMessage call on a direct request.
+            function bulkMessageGate(tool, args) {
+              return (info) => {
+                const { threshold } = resolveBulkMessageThreshold(FILTER_PREFS);
+                if (!needsBulkConfirmation(threshold, info.found.length)) return null;
+                return { hold: requestBulkMessageConfirmation(tool, args, info) };
+              };
+            }
+
+            function bulkDestinationView(destination) {
+              if (destination.kind === "permanent") return { kind: "permanent" };
+              return { kind: destination.kind, name: folderDisplayName(destination.folder), uri: destination.folder.URI };
+            }
+
+            function composeBulkMessageDialog(tool, info, expiresAt) {
+              let account = null;
+              try {
+                account = MailServices.accounts.findAccountForServer(info.folder.server);
+              } catch (e) {
+                console.warn("commonpost-mcp: account unreadable for the confirmation dialog:", e);
+              }
+              const dates = info.found.map((h) => Number(h.date) / 1000).filter((t) => Number.isFinite(t) && t > 0);
+              const display = {
+                operation: tool,
+                account: account ? describeAccountForDialog(account) : { key: "", name: "", email: "" },
+                folder: { name: folderDisplayName(info.folder), uri: info.folder.URI },
+                destination: bulkDestinationView(info.destination),
+                count: info.found.length,
+                senders: countBulkSenders(info.found.map((h) => h.mime2DecodedAuthor || h.author)),
+                oldest: dates.length ? Math.min(...dates) : null,
+                newest: dates.length ? Math.max(...dates) : null,
+                changes: info.changes || null,
+                notFoundCount: info.notFound.length,
+              };
+              const dialog = buildBulkMessageConfirmationDialog({ ...display, expiresAt, formatTime: formatConfirmationTime });
+              return { dialog, display, accountId: account ? account.key : null };
+            }
+
+            function requestBulkMessageConfirmation(tool, args, info) {
+              const store = getFilterConfirmationStore();
+              store.expireDue();
+              const refuse = (reason, logged = reason) => {
+                appendFilterConfirmationLog({ event: "request_refused", operation: tool, folder: info.folder.URI, reason: logged });
+                return { error: reason };
+              };
+              const admitted = store.admit();
+              if (!admitted.ok) {
+                return refuse(describeConfirmationRefusal(admitted),
+                  admitted.code === "pending" ? "another confirmation is pending" : "hourly limit reached");
+              }
+              const win = Services.wm.getMostRecentWindow("mail:3pane");
+              if (!win || win.closed) {
+                return refuse("Thunderbird's main window is not open, so the user cannot be asked; nothing was moved or deleted");
+              }
+              const ttlMs = resolveFilterConfirmTtlMs(FILTER_PREFS);
+              const dialogExpiresAt = Date.now() + ttlMs;
+              let composed;
+              try {
+                composed = composeBulkMessageDialog(tool, info, dialogExpiresAt);
+              } catch (e) {
+                return refuse(`This change cannot be shown in full for confirmation (${describeError(e)}); `
+                  + "nothing was moved or deleted");
+              }
+              const { dialog, display, accountId } = composed;
+              const summary = summarizeBulkMessageConfirmation({
+                operation: tool, folder: display.folder, destination: display.destination, count: display.count,
+                notFoundCount: display.notFoundCount,
+              });
+              const opened = store.open({ operation: tool, accountId, ttlMs, summary });
+              if (opened.error) return { error: describeConfirmationRefusal(opened.error) };
+              const entry = opened.entry;
+              // From here on, any failure settles the entry (see requestFilterConfirmation).
+              try {
+                entry.private = {
+                  bulk: true,
+                  kind: tool,
+                  args: JSON.parse(JSON.stringify(args)),
+                  folderUri: info.folder.URI,
+                  destination: { kind: display.destination.kind, uri: display.destination.uri || null },
+                  // The headers resolved now: only these are acted on.
+                  headers: info.found.map((h) => ({ key: h.messageKey, id: h.messageId })),
+                  notFound: info.notFound.slice(),
+                  dialogExpiresAt,
+                  dialogTitle: dialog.title,
+                  dialogText: dialog.text,
+                };
+                const timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+                timer.initWithCallback(() => {
+                  store.settle(entry.id, "expired", { reason: "no answer within the time limit; nothing was moved or deleted" });
+                }, ttlMs + 50, Ci.nsITimer.TYPE_ONE_SHOT);
+                entry.hooks.push(() => timer.cancel());
+                openFilterConfirmationDialog(win, dialog, entry);
+              } catch (e) {
+                const reason = `The confirmation dialog could not be opened (${describeError(e)}); nothing was moved or deleted`;
+                store.settle(entry.id, "failed", { reason });
+                return { error: reason };
+              }
+              appendFilterConfirmationLog({ event: "requested", id: entry.id, operation: tool, accountId,
+                summary, expiresAt: new Date(entry.expiresAt).toISOString() });
+              console.log(`commonpost-mcp: bulk message confirmation ${entry.id} (${tool}, ${display.count} messages) shown to the user`);
+              return {
+                status: "pending_user_confirmation",
+                confirmationId: entry.id,
+                operation: tool,
+                ...(accountId ? { accountId } : {}),
+                expiresAt: new Date(entry.expiresAt).toISOString(),
+                summary,
+                message: `Nothing has been moved or deleted. ${display.count} messages reach the confirmation threshold set by `
+                  + "the user: Thunderbird is showing the user a dialog to confirm or refuse this change; only the user can "
+                  + "answer, MCP clients cannot. If accepted, exactly these messages are changed, not mail that arrives "
+                  + "meanwhile. Call listFilters with confirmation: true and this confirmationId to follow it (pending, "
+                  + "accepted, refused, expired, failed). Do not ask again while it is pending: a new request is refused "
+                  + "until this one is settled.",
+                shownToUser: { title: dialog.title, text: dialog.text },
+              };
+            }
+
+            // Accepted: the same tool, on the headers resolved at request time
+            // only (same key and Message-ID, in the same folder), to the same
+            // destination. Every other check of the tool (account access,
+            // Templates and Outbox, filters on arrival) runs again.
+            function commitConfirmedBulkMessageChange(entry) {
+              const p = entry.private;
+              if (!isToolEnabled(p.kind)) throw new Error(`the ${p.kind} tool is now disabled`);
+              let done = null;
+              const gate = (info) => {
+                if (info.folder.URI !== p.folderUri) return { hold: { error: "the folder is not the one shown" } };
+                const dest = info.destination;
+                const destUri = dest.kind === "permanent" ? null : dest.folder.URI;
+                if (dest.kind !== p.destination.kind || destUri !== p.destination.uri) {
+                  return { hold: { error: "where the messages would go is no longer what the dialog showed" } };
+                }
+                const shown = new Map(p.headers.map((h) => [h.key, h.id]));
+                const found = info.found.filter((h) => shown.has(h.messageKey) && shown.get(h.messageKey) === h.messageId);
+                const kept = new Set(found.map((h) => h.messageKey));
+                const gone = p.headers.filter((h) => !kept.has(h.key)).map((h) => h.id);
+                if (found.length === 0) return { hold: { error: "none of the messages shown is still in the folder" } };
+                done = { count: found.length, notFound: [...p.notFound, ...gone] };
+                return { found, notFound: done.notFound };
+              };
+              const a = p.args;
+              const ids = p.headers.map((h) => h.id);
+              const result = p.kind === "deleteMessages"
+                ? deleteMessages(ids, a.folderPath, gate)
+                : updateMessage(undefined, ids, a.folderPath, a.read, a.flagged, a.addTags, a.removeTags, a.moveTo, a.trash, gate);
+              if (result && typeof result.then === "function") {
+                // Only the wait for the server's All Mail view is left.
+                result.catch((e) => console.warn("commonpost-mcp: after a confirmed bulk change:", e));
+                if (!done) throw new Error("the change did not reach the messages shown");
+                return {
+                  success: true,
+                  [p.kind === "deleteMessages" ? "deleted" : "updated"]: done.count,
+                  ...(done.notFound.length ? { notFound: done.notFound } : {}),
+                };
+              }
+              if (!result || result.error) throw new Error((result && result.error) || "no result");
+              return result;
             }
 
             function createFilter(accountId, name, enabled, type, conditions, actions, insertAtIndex) {
@@ -20972,9 +21334,10 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                 case "displayMessage":
                   return displayMessage(args.messageId, args.folderPath, args.displayMode);
                 case "deleteMessages":
-                  return deleteMessages(args.messageIds, args.folderPath);
+                  return deleteMessages(args.messageIds, args.folderPath, bulkMessageGate("deleteMessages", args));
                 case "updateMessage":
-                  return updateMessage(args.messageId, args.messageIds, args.folderPath, args.read, args.flagged, args.addTags, args.removeTags, args.moveTo, args.trash);
+                  return updateMessage(args.messageId, args.messageIds, args.folderPath, args.read, args.flagged, args.addTags, args.removeTags, args.moveTo, args.trash,
+                    bulkMessageGate("updateMessage", args));
                 case "createFolder":
                   return createFolder(args.parentFolderPath, args.name, args.savedSearch);
                 case "renameFolder":
@@ -21741,6 +22104,20 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
           }
           Services.prefs.setBoolPref(PREF_BLOCK_FILTER_FORWARD_REPLY, blockFilterForwardReply);
           return { success: true, blockFilterForwardReply };
+        },
+
+        getConfirmBulkMessageChanges: async function() {
+          const { threshold, source } = resolveBulkMessageThreshold(FILTER_PREFS);
+          return { confirmBulkMessageChanges: threshold, ...(source === "pref" || source === "default" ? {} : { invalid: true }) };
+        },
+
+        setConfirmBulkMessageChanges: async function(confirmBulkMessageChanges) {
+          if (!Number.isInteger(confirmBulkMessageChanges) || confirmBulkMessageChanges < 0
+            || confirmBulkMessageChanges > BULK_CONFIRM_MAX_THRESHOLD) {
+            return { error: `confirmBulkMessageChanges must be a whole number from 0 to ${BULK_CONFIRM_MAX_THRESHOLD}` };
+          }
+          Services.prefs.setIntPref(PREF_CONFIRM_BULK_MESSAGE_CHANGES, confirmBulkMessageChanges);
+          return { success: true, confirmBulkMessageChanges };
         },
 
         getAllowEncryptedContent: async function() {

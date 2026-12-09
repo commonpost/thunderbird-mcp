@@ -557,6 +557,19 @@
     </p>
   </details>
   <p class="save-row"><span id="saveFilterSendRulePolicyStatus" class="save-status" role="status" aria-live="polite"></span></p>
+
+  <h3 id="bulkConfirmHeading" data-i18n="bulkConfirmHeading">Bulk moves and deletions</h3>
+  <p class="mode-note" data-i18n="bulkConfirmIntro">An assistant that misread a search can move or delete hundreds of messages in one request. From the number of messages you set here, Thunderbird asks you first.</p>
+  <ul class="account-list setting-list">
+    <li>
+      <label>
+        <span><strong data-i18n="bulkConfirmTitle">Ask me from this many messages</strong> <span data-i18n="bulkConfirmDefault">(0 = never, the default)</span>
+          <span class="setting-help" data-i18n="bulkConfirmHelp">Applies to deleteMessages, and to updateMessage when it moves messages or puts them in Trash. The dialog shows how many messages, from which folder, where they go and their senders; only those messages are changed, and only if you confirm.</span></span>
+        <input type="number" id="confirmBulkMessageChanges" min="0" max="100000" step="1" disabled>
+      </label>
+    </li>
+  </ul>
+  <p class="save-row"><span id="saveBulkConfirmStatus" class="save-status" role="status" aria-live="polite"></span></p>
 </div>
 
 <div class="section" id="encryptedSection">
