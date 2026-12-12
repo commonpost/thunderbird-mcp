@@ -6,6 +6,13 @@ this repository.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-12
+
+- New, off by default: Thunderbird can ask you before an assistant moves or deletes many messages at once. Set from
+  how many messages in the options page, under **Send Safety**.
+- A photo pasted in the text of a message (as phones do) is now listed with the attachments and can be saved.
+- **Bridge 0.28.0, unchanged.** Updating is optional.
+
 ### Added
 
 - Options page, Send Safety: **Bulk moves and deletions**, a number of messages (0, off, by default). From that
