@@ -3,9 +3,9 @@
     "commonpost-mcp@commonpost.github.io": {
       "updates": [
         {
-          "version": "0.28.1",
-          "update_link": "https://github.com/commonpost/thunderbird-mcp/releases/download/v0.28.1/commonpost-mcp-v0.28.1.xpi",
-          "update_hash": "sha256:d2c6f1eb4878a754e83b734784650dba555738685d45593732013550164c4c25",
+          "version": "0.29.0",
+          "update_link": "https://github.com/commonpost/thunderbird-mcp/releases/download/v0.29.0/commonpost-mcp-v0.29.0.xpi",
+          "update_hash": "sha256:5adff0553b91b08fcd120543c3d2cc0000d23744c226766bfa46ce333f9bbcbc",
           "applications": {
             "gecko": {
               "strict_min_version": "140.0",
