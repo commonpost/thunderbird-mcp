@@ -13,7 +13,8 @@ this repository.
   Thunderbird asks the user in the dialog of the filter confirmation: count, account, folder, destination (a folder,
   Trash or deleted for good), dates and senders. Accepted, exactly the messages found at request time are changed;
   mail that arrived meanwhile is not, and messages that are gone are reported in `notFound`. Same limits and journal
-  as the filter confirmation; followed with `listFilters` (`confirmation: true`). Proposed in #261.
+  as the filter confirmation; followed with `listFilters` (`confirmation: true`). The number counts the messages of
+  one call: it catches a mistake, not an assistant that works in smaller batches. By @r3vs in #270, proposed in #261.
 
 ### Fixed
 
