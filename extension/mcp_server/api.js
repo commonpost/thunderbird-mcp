@@ -8175,7 +8175,7 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
         name: "listFolders",
         group: "system", crud: "read",
         title: "List Folders",
-        description: "List mail folders, flat: name, path (the URI every folderPath takes), type (inbox, sent, drafts, trash, junk...), accountId, total and unread counts, depth, isFavorite. Use it to find a folderPath; messages: searchMessages or getRecentMessages. refresh (with folderPath) first fetches new mail from the server, up to 20 s.",
+        description: "List mail folders, flat: name, path (the URI every folderPath takes), type (inbox, trash...), accountId, total/unread counts, depth, isFavorite, quota (IMAP, once opened; KiB). Use it to find a folderPath; messages: searchMessages or getRecentMessages. refresh (with folderPath) first fetches new mail from the server, up to 20 s.",
         inputSchema: {
           type: "object",
           properties: {
@@ -10146,6 +10146,43 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
             }
             // END ALL MAIL VIEW
 
+            /**
+             * The IMAP quota of a folder as Thunderbird last read it (Folder Properties > Quota), or null:
+             * [{ root?, resource, usage, limit, unit?, percent? }]. STORAGE counts in KiB (RFC 2087), the other
+             * resources (MESSAGE...) are plain counts. Thunderbird names an entry "<quota root> / <resource>".
+             * Null when the folder is not IMAP, the server has no QUOTA, or the folder was not opened since
+             * Thunderbird started. Reads what Thunderbird holds: no request to the server.
+             */
+            function folderQuota(folder) {
+              let entries;
+              try {
+                if (folder?.server?.type !== "imap") return null;
+                entries = folder.QueryInterface(Ci.nsIMsgImapMailFolder).getQuota();
+              } catch {
+                return null;
+              }
+              const quota = [];
+              for (const entry of Array.isArray(entries) ? entries : []) {
+                const name = typeof entry?.name === "string" ? entry.name : "";
+                const usage = Number(entry?.usage);
+                const limit = Number(entry?.limit);
+                if (!name.trim() || !Number.isFinite(usage) || !Number.isFinite(limit) || usage < 0 || limit < 0) continue;
+                const cut = name.lastIndexOf(" / ");
+                const root = cut >= 0 ? name.slice(0, cut).trim() : "";
+                const resource = (cut >= 0 ? name.slice(cut + 3) : name).trim().toUpperCase();
+                if (!resource) continue;
+                quota.push({
+                  ...(root ? { root } : {}),
+                  resource,
+                  usage,
+                  limit,
+                  ...(resource === "STORAGE" ? { unit: "KiB" } : {}),
+                  ...(limit > 0 ? { percent: Math.round((usage * 100) / limit) } : {}),
+                });
+              }
+              return quota.length ? quota : null;
+            }
+
             async function listFolders(accountId, folderPath, format, favoritesOnly, savedSearches, refresh) {
               const results = [];
               const outputFormat = format == null ? "objects" : format;
@@ -10208,6 +10245,8 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                     depth,
                     isFavorite: isFavoriteFolder(folder.flags)
                   });
+                  const quota = folderQuota(folder);
+                  if (quota) results[results.length - 1].quota = quota;
                 } catch (e) {
                   console.warn("commonpost-mcp: listFolders skipped inaccessible folder", folder?.URI || folder?.name, e);
                 }

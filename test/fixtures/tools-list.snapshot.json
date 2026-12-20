@@ -18,7 +18,7 @@
     {
       "name": "listFolders",
       "title": "List Folders",
-      "description": "List mail folders, flat: name, path (the URI every folderPath takes), type (inbox, sent, drafts, trash, junk...), accountId, total and unread counts, depth, isFavorite. Use it to find a folderPath; messages: searchMessages or getRecentMessages. refresh (with folderPath) first fetches new mail from the server, up to 20 s.",
+      "description": "List mail folders, flat: name, path (the URI every folderPath takes), type (inbox, trash...), accountId, total/unread counts, depth, isFavorite, quota (IMAP, once opened; KiB). Use it to find a folderPath; messages: searchMessages or getRecentMessages. refresh (with folderPath) first fetches new mail from the server, up to 20 s.",
       "inputSchema": {
         "type": "object",
         "properties": {
