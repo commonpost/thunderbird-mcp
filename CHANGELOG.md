@@ -14,6 +14,14 @@ this repository.
   request to the server: there is no `quota` when the server has none or when the folder was not opened since
   Thunderbird started (`refresh: true` with `folderPath` opens it). Not a column of `format: "table"`. Proposed by
   @r3vs in #269.
+- `getMessages` with `headersOnly` adds `oneClickDkim` to `unsubscribe` when `oneClick` is true: whether the DKIM
+  signature RFC 8058 section 4 asks for is there. `{ verified: true, domain, authservId }` when the topmost
+  `Authentication-Results` header reports `dkim=pass` for a domain and a `DKIM-Signature` of that domain lists both
+  `list-unsubscribe` and `list-unsubscribe-post` in `h=`; else `{ verified: false, reason }` (`no
+  Authentication-Results`, `no passing DKIM result`, `signature does not cover List-Unsubscribe and
+  List-Unsubscribe-Post`). No signature is verified here: the verdict is the receiving server's, and `authservId`
+  names it so that a client can compare it with the server it trusts. `oneClick` keeps its meaning. A client no
+  longer needs `rawSource` to look at two headers. Proposed by @r3vs in #268.
 
 ## [0.29.0] - 2026-12-12
 
