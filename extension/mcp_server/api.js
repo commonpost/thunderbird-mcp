@@ -6088,7 +6088,7 @@ function parseUnsubscribeMailto(uri) {
 /**
  * { mailto: [{ address, subject?, body? }], https: [url], oneClick, insecure?: [http url], ignored?: n }.
  * oneClick (RFC 8058): List-Unsubscribe-Post is exactly "List-Unsubscribe=One-Click" and an https URI is listed;
- * the DKIM signature RFC 8058 also requires is not checked. ignored counts the URIs dropped (other schemes,
+ * the DKIM signature RFC 8058 also requires is reported apart (oneClickDkimVerdict). ignored counts the URIs dropped (other schemes,
  * malformed, too long, over the limits).
  */
 function parseListUnsubscribe(value, postValue) {
@@ -6303,6 +6303,62 @@ function parseAuthenticationResults(header) {
   return Object.keys(out).length ? out : null;
 }
 // END AUTHENTICATION RESULTS
+
+// BEGIN ONE CLICK DKIM
+// getMessages with headersOnly: whether a one-click unsubscribe (RFC 8058) is backed by the DKIM signature its
+// section 4 asks for. Nothing is verified here: the verdict is the receiving server's, read from the topmost
+// Authentication-Results header, joined with the header list (h=) of the DKIM-Signature of the same domain.
+const MAX_DKIM_SIGNATURES = 10;
+const MAX_DKIM_SIGNATURE_CHARS = 8192;
+const ONE_CLICK_DKIM_REASONS = {
+  noResults: "no Authentication-Results",
+  noPass: "no passing DKIM result",
+  notCovered: "signature does not cover List-Unsubscribe and List-Unsubscribe-Post",
+};
+
+// The tags of a DKIM-Signature header value (RFC 6376 section 3.2) this check needs: { domain, selector, headers }.
+function parseDkimSignatureTags(value) {
+  const tags = new Map();
+  for (const part of String(value || "").slice(0, MAX_DKIM_SIGNATURE_CHARS).split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    const name = part.slice(0, eq).trim().toLowerCase();
+    // A tag given twice makes the signature invalid: the first one is kept, as a verifier that stops there would
+    if (name && !tags.has(name)) tags.set(name, part.slice(eq + 1).trim());
+  }
+  return {
+    domain: (tags.get("d") || "").toLowerCase(),
+    selector: tags.get("s") || "",
+    headers: (tags.get("h") || "").split(":").map(name => name.trim().toLowerCase()).filter(Boolean),
+  };
+}
+
+/**
+ * { verified: true, domain, authservId? } when the topmost Authentication-Results (`resultsHeader`) reports
+ * dkim=pass for a domain and a DKIM-Signature (`signatureHeaders`, raw values) of that domain lists both
+ * list-unsubscribe and list-unsubscribe-post in h=; else { verified: false, reason, authservId? }. A result that
+ * names a selector only counts for the signature with that selector. The domain of a result is that of the
+ * signature (header.d) or one under it (header.i). authservId is the server that wrote the result: the caller
+ * decides whether it trusts it, since a server that writes none leaves the sender's own header on top.
+ */
+function oneClickDkimVerdict(resultsHeader, signatureHeaders) {
+  const results = parseAuthenticationResults(resultsHeader);
+  const server = results?.authservId ? { authservId: results.authservId } : {};
+  if (!results) return { verified: false, reason: ONE_CLICK_DKIM_REASONS.noResults };
+  const passing = (results.dkim || []).filter(entry => entry.result === "pass" && entry.domain);
+  if (!passing.length) return { verified: false, reason: ONE_CLICK_DKIM_REASONS.noPass, ...server };
+  const signatures = (Array.isArray(signatureHeaders) ? signatureHeaders : []).slice(0, MAX_DKIM_SIGNATURES).map(parseDkimSignatureTags);
+  for (const signature of signatures) {
+    if (!signature.domain.includes(".")) continue;
+    if (!signature.headers.includes("list-unsubscribe") || !signature.headers.includes("list-unsubscribe-post")) continue;
+    const backed = passing.some(entry =>
+      (entry.domain === signature.domain || entry.domain.endsWith(`.${signature.domain}`)) &&
+      (!entry.selector || entry.selector.toLowerCase() === signature.selector.toLowerCase()));
+    if (backed) return { verified: true, domain: signature.domain, ...server };
+  }
+  return { verified: false, reason: ONE_CLICK_DKIM_REASONS.notCovered, ...server };
+}
+// END ONE CLICK DKIM
 
 const DIRECT_SEND_BLOCKED_ERROR = "User preference blocks direct sending (mode \"send\" or skipReview). Use mode \"draft\" to save a draft, or \"window\" (the default) to open a review window.";
 
@@ -17888,6 +17944,9 @@ var commonpostMcp = class extends ExtensionCommon.ExtensionAPI {
                 if (unsubscribeValues?.length) {
                   const postValues = root.headers["list-unsubscribe-post"];
                   unsubscribe = parseListUnsubscribe(unsubscribeValues.map(decodeBytes).join(", "), postValues?.length ? postValues.map(decodeBytes).join(", ") : undefined);
+                  if (unsubscribe.oneClick) {
+                    unsubscribe.oneClickDkim = oneClickDkimVerdict(root.headers["authentication-results"]?.[0], root.headers["dkim-signature"]);
+                  }
                 }
               } else {
                 // No local copy: the database's fields
