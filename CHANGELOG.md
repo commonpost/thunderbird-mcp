@@ -6,6 +6,15 @@ this repository.
 
 ## [Unreleased]
 
+### Added
+
+- `listFolders` returns `quota` for an IMAP folder when Thunderbird knows it, the values of the Quota tab of Folder
+  Properties: `[{ root, resource, usage, limit, unit, percent }]`, `STORAGE` in KiB, other resources as counts. An
+  assistant can now tell how full a mailbox is before it archives or cleans up. Read from what Thunderbird holds, no
+  request to the server: there is no `quota` when the server has none or when the folder was not opened since
+  Thunderbird started (`refresh: true` with `folderPath` opens it). Not a column of `format: "table"`. Proposed by
+  @r3vs in #269.
+
 ## [0.29.0] - 2026-12-12
 
 - New, off by default: Thunderbird can ask you before an assistant moves or deletes many messages at once. Set from
