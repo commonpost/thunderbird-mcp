@@ -6,6 +6,14 @@ this repository.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-22
+
+- An assistant can now see how full an IMAP mailbox is (the Quota tab of Folder Properties), before it archives or
+  cleans up.
+- For a newsletter with a one-click unsubscribe, an assistant can now tell whether the sender's signature (DKIM)
+  backs it, as the standard asks.
+- **Bridge 0.28.0, unchanged.** Updating is optional.
+
 ### Added
 
 - `listFolders` returns `quota` for an IMAP folder when Thunderbird knows it, the values of the Quota tab of Folder
